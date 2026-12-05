@@ -163,6 +163,16 @@ public final class MainActivity extends Activity {
         ivCol.addView(etInterval);
         autoCard.addView(ivCol, lp(-1, -2, 0, 6));
 
+        Button saveInterval = new Button(this);
+        saveInterval.setText("保存更新间隔并刷新");
+        saveInterval.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                saveAndPush();
+            }
+        });
+        autoCard.addView(saveInterval, lp(-1, -2, 0, 0));
+
         TextView autoHint = new TextView(this);
         autoHint.setTextSize(12);
         autoHint.setAlpha(0.55f);
