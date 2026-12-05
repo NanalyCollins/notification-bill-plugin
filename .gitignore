@@ -1,0 +1,13 @@
+# 构建产物与签名密钥不公开
+keystore.jks
+base/
+out/
+out2/
+out3/
+*.apk
+*.idsig
+*.db
+*.log
+# 内部排查记录（含接口侦查与凭据细节）
+记录/
+tools/抓cookie.sh

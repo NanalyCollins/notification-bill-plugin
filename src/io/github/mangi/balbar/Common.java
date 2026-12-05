@@ -1,0 +1,73 @@
+package io.github.mangi.balbar;
+
+/** 模块与 SystemUI 之间共享的常量（余额经广播同步，无需重启 SystemUI）。 */
+final class Common {
+
+    static final String TAG = "[BalBar] ";
+
+    /** 模块 App -> SystemUI 的余额同步广播。 */
+    static final String ACTION_PUSH = "io.github.mangi.balbar.PUSH";
+
+    static final String EXTRA_BALANCE = "balance";
+    /** 按卡读到的余额（卡1 / 卡2，无障碍读屏）。 */
+    static final String EXTRA_BALANCE1 = "balance1";
+    static final String EXTRA_BALANCE2 = "balance2";
+    /** 手填剩余流量（两卡共用，优先级高于按套餐计算）。 */
+    static final String EXTRA_REMAIN = "remain";
+    /** 按卡读到的剩余流量（卡1 / 卡2，来自无障碍读屏，优先级最高）。 */
+    static final String EXTRA_REMAIN1 = "remain1";
+    static final String EXTRA_REMAIN2 = "remain2";
+    /** 手机管家里的套餐总量（卡 1 / 卡 2，如 300GB / 150GB）。 */
+    static final String EXTRA_PLAN1 = "plan1";
+    static final String EXTRA_PLAN2 = "plan2";
+    /** 手机管家是否为主卡/副卡开启「月度流量套餐」（monthlimitopen==1）。 */
+    static final String EXTRA_SHOW1 = "show1";
+    static final String EXTRA_SHOW2 = "show2";
+
+    static final String EXTRA_PREFIX = "prefix";
+    static final String EXTRA_SUFFIX = "suffix";
+    static final String EXTRA_ENABLED = "enabled";
+
+    static final String PREFS = "balbar";
+    static final String KEY_BALANCE = "balance";
+    static final String KEY_BALANCE1 = "balance1";
+    static final String KEY_BALANCE2 = "balance2";
+    static final String KEY_REMAIN = "remain";
+    static final String KEY_REMAIN1 = "remain1";
+    static final String KEY_REMAIN2 = "remain2";
+    /** 卡1/卡2 自动识别到的运营商名（中国联通 / 中国广电 …）。 */
+    static final String KEY_CARRIER1 = "carrier1";
+    static final String KEY_CARRIER2 = "carrier2";
+    static final String KEY_PLAN1 = "plan1";
+    static final String KEY_PLAN2 = "plan2";
+    static final String KEY_SHOW1 = "show1";
+    static final String KEY_SHOW2 = "show2";
+    static final String KEY_PREFIX = "prefix";
+    static final String KEY_SUFFIX = "suffix";
+    static final String KEY_ENABLED = "enabled";
+
+    static final String SYSTEMUI = "com.android.systemui";
+
+    static final String DEFAULT_PREFIX = "话费 ";
+    static final String DEFAULT_SUFFIX = "元";
+    /** 流量那一行的自定义前后缀（默认「本月剩余：」+「」）。 */
+    static final String KEY_FLOW_PREFIX = "flow_prefix";
+    static final String KEY_FLOW_SUFFIX = "flow_suffix";
+    static final String EXTRA_FLOW_PREFIX = "flow_prefix";
+    static final String EXTRA_FLOW_SUFFIX = "flow_suffix";
+    static final String DEFAULT_FLOW_PREFIX = "本月剩余：";
+    static final String DEFAULT_FLOW_SUFFIX = "";
+
+    // ---- 接口同步（SystemUI 侧直接联网拉取，SystemUI 自带 INTERNET 权限）
+    static final String KEY_API_ON = "api_on";
+    static final String KEY_API_COOKIE = "api_cookie";
+    static final String KEY_API_APPID = "api_appid";
+    static final String KEY_API_LAST = "api_last";
+    static final String KEY_API_MSG = "api_msg";
+    static final String EXTRA_API_COOKIE = "api_cookie";
+    static final String EXTRA_API_ON = "api_on";
+    static final String EXTRA_API_APPID = "api_appid";
+
+    private Common() {
+    }
+}
