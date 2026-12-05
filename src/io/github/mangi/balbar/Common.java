@@ -67,6 +67,10 @@ final class Common {
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
+    /** 自动刷新间隔（分钟），App 与 SystemUI 两边共用这个键，默认 30。 */
+    static final String KEY_API_INTERVAL = "api_interval";
+    static final String EXTRA_API_INTERVAL = "api_interval";
+    static final int DEFAULT_API_INTERVAL = 30;
 
     private Common() {
     }

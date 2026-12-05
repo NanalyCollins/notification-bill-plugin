@@ -7,6 +7,10 @@
 - 编译：命令行 javac + d8 + apksigner（无 Gradle），见 build 脚本
 - 本包版本：2026-12-05 最新（含「仅联网卡显示」修复、流量前后缀、广电 hook 取数）
 
+## 自动更新
+联通的自动刷新间隔可在设置页配置（1–1440 分钟，默认 30；键 `api_interval`）。
+App 进程（KeepAlive 前台服务）会按该间隔用 root 从联通 App 的 WebView Cookie 库重读最新 Cookie 并触发同步，Cookie 过期后只要联通 App 登录态还在即可自动恢复。
+
 ## 数据源（现状）
 | 卡 | 来源 |
 |---|---|

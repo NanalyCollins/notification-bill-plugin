@@ -44,7 +44,7 @@ final class UnicomApi {
         return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
     }
 
-    /** 前台服务里调用：立即拉一次，然后每 30 分钟一次。 */
+    /** 前台服务里调用：立即拉一次，然后按 prefs 里的间隔（分钟）周期拉取。 */
     static void schedule(final Context ctx) {
         if (sRunning) return;
         sRunning = true;
@@ -53,9 +53,31 @@ final class UnicomApi {
             @Override
             public void run() {
                 syncAsync(ctx, false);
-                sHandler.postDelayed(this, PERIOD_MS);
+                sHandler.postDelayed(this, intervalMs(ctx));
             }
         }, 6000);
+    }
+
+    /** 间隔改变后重新排程。 */
+    static void restart(final Context ctx) {
+        try {
+            if (sHandler != null) sHandler.removeCallbacksAndMessages(null);
+        } catch (Throwable ignored) {
+        }
+        sRunning = false;
+        schedule(ctx);
+    }
+
+    /** 自动刷新间隔（分钟），从 prefs 读，限制 1..1440。 */
+    static long intervalMs(Context ctx) {
+        int m = Common.DEFAULT_API_INTERVAL;
+        try {
+            m = prefs(ctx).getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+        } catch (Throwable ignored) {
+        }
+        if (m < 1) m = 1;
+        if (m > 1440) m = 1440;
+        return m * 60L * 1000L;
     }
 
     static void syncAsync(final Context ctx, final boolean toastMsg) {

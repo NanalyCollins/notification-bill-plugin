@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
 
     // 双卡输入
     private EditText b1, b2, r1, r2;
-    private EditText etPrefix, etSuffix, etFlowPrefix, etFlowSuffix;
+    private EditText etPrefix, etSuffix, etFlowPrefix, etFlowSuffix, etInterval;
     private Switch swEnabled;
     private TextView tvPreview, tvA11y, tvPlan, tvMsg, tvTag1, tvTag2;
 
@@ -152,6 +152,16 @@ public final class MainActivity extends Activity {
             }
         });
         autoCard.addView(readck, lp(-1, -2, 0, 6));
+
+        etInterval = new EditText(this);
+        etInterval.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etInterval.setTextSize(16);
+        etInterval.setSingleLine(true);
+        LinearLayout ivCol = new LinearLayout(this);
+        ivCol.setOrientation(LinearLayout.VERTICAL);
+        ivCol.addView(tag("联通自动更新间隔（分钟，1-1440）"));
+        ivCol.addView(etInterval);
+        autoCard.addView(ivCol, lp(-1, -2, 0, 6));
 
         TextView autoHint = new TextView(this);
         autoHint.setTextSize(12);
@@ -325,6 +335,7 @@ public final class MainActivity extends Activity {
         etSuffix.setText(sp.getString(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX));
         etFlowPrefix.setText(sp.getString(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX));
         etFlowSuffix.setText(sp.getString(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX));
+        etInterval.setText(String.valueOf(sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL)));
         swEnabled.setChecked(sp.getBoolean(Common.KEY_ENABLED, true));
         name1 = detectCarrier(0);
         name2 = detectCarrier(1);
@@ -388,6 +399,13 @@ public final class MainActivity extends Activity {
         String suffix = etSuffix.getText().toString();
         String flowPrefix = etFlowPrefix.getText().toString();
         String flowSuffix = etFlowSuffix.getText().toString();
+        int interval = Common.DEFAULT_API_INTERVAL;
+        try {
+            interval = Integer.parseInt(etInterval.getText().toString().trim());
+        } catch (Throwable ignored) {
+        }
+        if (interval < 1) interval = 1;
+        if (interval > 1440) interval = 1440;
         boolean enabled = swEnabled.isChecked();
         prefs().edit()
                 .putString(Common.KEY_BALANCE1, v1)
@@ -405,6 +423,7 @@ public final class MainActivity extends Activity {
                 .putString(Common.KEY_SUFFIX, suffix)
                 .putString(Common.KEY_FLOW_PREFIX, flowPrefix)
                 .putString(Common.KEY_FLOW_SUFFIX, flowSuffix)
+                .putInt(Common.KEY_API_INTERVAL, interval)
                 .putBoolean(Common.KEY_ENABLED, enabled)
                 .apply();
         Intent push = new Intent(Common.ACTION_PUSH)
@@ -421,6 +440,7 @@ public final class MainActivity extends Activity {
                 .putExtra(Common.EXTRA_SUFFIX, suffix)
                 .putExtra(Common.EXTRA_FLOW_PREFIX, flowPrefix)
                 .putExtra(Common.EXTRA_FLOW_SUFFIX, flowSuffix)
+                .putExtra(Common.EXTRA_API_INTERVAL, interval)
                 .putExtra(Common.EXTRA_ENABLED, enabled);
         if (!plan1.isEmpty()) push.putExtra(Common.EXTRA_PLAN1, plan1);
         if (!plan2.isEmpty()) push.putExtra(Common.EXTRA_PLAN2, plan2);

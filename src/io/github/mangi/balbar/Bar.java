@@ -400,6 +400,15 @@ final class Bar {
                 log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
                 UnicomApi.syncAsync(sApp, false);
             }
+            if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
+                int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+                if (m < 1) m = 1;
+                if (m > 1440) m = 1440;
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putInt(Common.KEY_API_INTERVAL, m).apply();
+                log("api interval = " + m + " min");
+                UnicomApi.restart(sApp);
+            }
             save();
             log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]
                     + " show=" + sShow[0] + "/" + sShow[1]);
