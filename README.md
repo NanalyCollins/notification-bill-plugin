@@ -67,6 +67,15 @@ tools/抓cookie.sh / update-cookie.md   MITM 抓 Cookie 的备用流程
 - 广电进程内的 hook 广播到不了 SystemUI，广电数据由无障碍读屏提供。
 - 移动 App 反注入、接口双加密，未接入；无移动卡时其数据不会覆盖其它卡（slot=-1）。
 
+## AI 声明
+
+本项目的源码、构建脚本与文档在 **AI 助手辅助下开发**：
+
+- 代码主要由 AI 编程助手（Eta，模型 `auto/deepseek-v4.1-flash`）生成与迭代，作者负责需求提出、审阅、真机验证与发布
+- 所有功能均经作者在 vivo V2426A / OriginOS 上实测后才发布
+- 仓库不包含任何账户凭据、Cookie 或他人数据；运行时读取的登录态仅保存在本机，不上传
+- 使用本项目产生的任何后果由使用者自行承担
+
 ## 作者
 
 - GitHub：[@jw353006794-cloud](https://github.com/jw353006794-cloud)
