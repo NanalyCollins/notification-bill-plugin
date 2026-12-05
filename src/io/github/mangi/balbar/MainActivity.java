@@ -168,7 +168,7 @@ public final class MainActivity extends Activity {
         saveInterval.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                saveAndPush();
+                saveSettings();
             }
         });
         autoCard.addView(saveInterval, lp(-1, -2, 0, 0));
@@ -232,7 +232,7 @@ public final class MainActivity extends Activity {
         saveStyle.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                saveAndPush();
+                saveSettings();
             }
         });
         styleCard.addView(saveStyle, lp(-1, -2, 12, 0));
@@ -398,6 +398,39 @@ public final class MainActivity extends Activity {
 
     private void updateStatus(String text) {
         if (tvMsg != null) tvMsg.setText(text);
+    }
+
+    /** 只保存「显示样式 + 更新间隔 + 显示开关」，绝不动双卡数据/套餐/显示哪些卡。 */
+    private void saveSettings() {
+        String prefix = etPrefix.getText().toString();
+        String suffix = etSuffix.getText().toString();
+        String flowPrefix = etFlowPrefix.getText().toString();
+        String flowSuffix = etFlowSuffix.getText().toString();
+        int interval = Common.DEFAULT_API_INTERVAL;
+        try {
+            interval = Integer.parseInt(etInterval.getText().toString().trim());
+        } catch (Throwable ignored) {
+        }
+        if (interval < 1) interval = 1;
+        if (interval > 1440) interval = 1440;
+        boolean enabled = swEnabled.isChecked();
+        prefs().edit()
+                .putString(Common.KEY_PREFIX, prefix)
+                .putString(Common.KEY_SUFFIX, suffix)
+                .putString(Common.KEY_FLOW_PREFIX, flowPrefix)
+                .putString(Common.KEY_FLOW_SUFFIX, flowSuffix)
+                .putInt(Common.KEY_API_INTERVAL, interval)
+                .putBoolean(Common.KEY_ENABLED, enabled)
+                .apply();
+        Intent push = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI)
+                .putExtra(Common.EXTRA_PREFIX, prefix)
+                .putExtra(Common.EXTRA_SUFFIX, suffix)
+                .putExtra(Common.EXTRA_FLOW_PREFIX, flowPrefix)
+                .putExtra(Common.EXTRA_FLOW_SUFFIX, flowSuffix)
+                .putExtra(Common.EXTRA_API_INTERVAL, interval)
+                .putExtra(Common.EXTRA_ENABLED, enabled);
+        sendBroadcast(push);
+        updateStatus("已保存样式/间隔（未改动双卡数据）");
     }
 
     private void saveAndPush() {
