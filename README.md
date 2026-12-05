@@ -78,4 +78,4 @@ tools/抓cookie.sh / update-cookie.md   MITM 抓 Cookie 的备用流程
 
 ## 作者
 
-- GitHub：[@jw353006794-cloud](https://github.com/jw353006794-cloud)
+- 柯林斯家族一代目（[@NanalyCollins](https://github.com/NanalyCollins)）
