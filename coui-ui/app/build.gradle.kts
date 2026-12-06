@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mangi.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.5.1"
+        versionCode = 17
+        versionName = "1.6.1"
     }
 
     buildFeatures {

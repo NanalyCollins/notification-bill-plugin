@@ -77,7 +77,8 @@ final class UnicomApi {
     static long intervalMs(Context ctx) {
         int m = Common.DEFAULT_API_INTERVAL;
         try {
-            m = prefs(ctx).getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+            m = prefs(ctx).getInt(Common.KEY_API_INTERVAL1,
+                    prefs(ctx).getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
         } catch (Throwable ignored) {
         }
         if (m < 1) m = 1;
@@ -181,6 +182,7 @@ final class UnicomApi {
             }
             sp.edit().putString(K_LAST, String.valueOf(System.currentTimeMillis()))
                     .putString(K_MSG, "话费 " + fee + " ｜ 流量 " + flow)
+                    .putBoolean(Common.KEY_API_OK, true)
                     .apply();
             Log.i(TAG, "sync ok fee=" + fee + " flow=" + flow + " http=" + code);
             return true;
@@ -205,7 +207,7 @@ final class UnicomApi {
 
     private static void setMsg(Context ctx, String msg) {
         try {
-            prefs(ctx).edit().putString(K_MSG, msg).apply();
+            prefs(ctx).edit().putString(K_MSG, msg).putBoolean(Common.KEY_API_OK, false).apply();
         } catch (Throwable ignored) {
         }
         Log.w(TAG, msg);

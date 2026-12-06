@@ -56,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.Dialog
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.textfield.TextField
@@ -111,13 +112,15 @@ data class UiState(
     val carrier2: String,
     val apiMsg: String,
     val apiLast: String,
-    val interval: String,
+    val interval1: String,
+    val interval2: String,
     val prefix: String,
     val suffix: String,
     val fprefix: String,
     val fsuffix: String,
     val enabled: Boolean,
     val autoOn: Boolean,
+    val apiOk: Boolean,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -128,13 +131,15 @@ private fun readState(ctx: Context): UiState {
         carrier2 = g(Common.KEY_CARRIER2, "广电").ifEmpty { "广电" },
         apiMsg = g(Common.KEY_API_MSG, "尚未拉取"),
         apiLast = g(Common.KEY_API_LAST, ""),
-        interval = sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL).toString(),
+        interval1 = sp.getInt(Common.KEY_API_INTERVAL1, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL)).toString(),
+        interval2 = sp.getInt(Common.KEY_API_INTERVAL2, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL)).toString(),
         prefix = g(Common.KEY_PREFIX, Common.DEFAULT_PREFIX),
         suffix = g(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX),
         fprefix = g(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX),
         fsuffix = g(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX),
         enabled = sp.getBoolean(Common.KEY_ENABLED, true),
         autoOn = sp.getBoolean(Common.KEY_AUTO_ON, true),
+        apiOk = sp.getBoolean(Common.KEY_API_OK, false),
     )
 }
 
@@ -228,7 +233,8 @@ private fun App() {
     var suffix by remember(ver) { mutableStateOf(state.suffix) }
     var fprefix by remember(ver) { mutableStateOf(state.fprefix) }
     var fsuffix by remember(ver) { mutableStateOf(state.fsuffix) }
-    var interval by remember(ver) { mutableStateOf(state.interval) }
+    var interval1 by remember(ver) { mutableStateOf(state.interval1) }
+    var interval2 by remember(ver) { mutableStateOf(state.interval2) }
     var enabled by remember(ver) { mutableStateOf(state.enabled) }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -266,19 +272,16 @@ private fun App() {
     }
 
     fun saveInterval() {
-        val iv = interval.trim().toIntOrNull()?.coerceIn(1, 1440) ?: 30
-        interval = iv.toString()
-        ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(Common.KEY_API_INTERVAL, iv).apply()
-        try {
-            ctx.sendBroadcast(
-                Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI)
-                    .putExtra(Common.EXTRA_API_INTERVAL, iv)
-            )
-        } catch (_: Throwable) {
-        }
+        val iv1 = interval1.trim().toIntOrNull()?.coerceIn(1, 1440) ?: 30
+        val iv2 = interval2.trim().toIntOrNull()?.coerceIn(1, 1440) ?: 30
+        interval1 = iv1.toString()
+        interval2 = iv2.toString()
+        ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(Common.KEY_API_INTERVAL1, iv1)
+            .putInt(Common.KEY_API_INTERVAL2, iv2)
+            .apply()
         Ui.reschedule(ctx)
-        toast("更新间隔已保存：$iv 分钟")
+        toast("刷新频率已保存：卡1 $iv1 分钟 / 卡2 $iv2 分钟")
     }
 
     LaunchedEffect(Unit) {
@@ -352,27 +355,14 @@ private fun App() {
                 .padding(bottom = 180.dp)
         ) {
             when (tab) {
-                0 -> OverviewTab(
-                    state = state,
-                    snaps = snaps,
-                    autoOn = state.autoOn,
-                    interval = interval,
-                    onRefresh = { doRefresh() },
-                    onToggleAuto = { v ->
-                        ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                            .putBoolean(Common.KEY_AUTO_ON, v).apply()
-                        Ui.reschedule(ctx)
-                        ver++
-                    },
-                    onInterval = { interval = it },
-                    onSaveInterval = { saveInterval() },
-                )
+                0 -> OverviewTab(state = state, snaps = snaps, onRefresh = { doRefresh() })
                 1 -> StatsTab(snaps, range, onRange = { range = it }, dark = dark)
                 else -> SettingsTab(
-                    prefix, suffix, fprefix, fsuffix, interval, enabled,
+                    state.carrier1, state.carrier2, prefix, suffix, fprefix, fsuffix, interval1, interval2, enabled, state.autoOn,
                     onPrefix = { prefix = it }, onSuffix = { suffix = it },
                     onFprefix = { fprefix = it }, onFsuffix = { fsuffix = it },
-                    onInterval = { interval = it }, onEnabled = { enabled = it },
+                    onInterval1 = { interval1 = it }, onInterval2 = { interval2 = it }, onEnabled = { enabled = it },
+                    onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); Ui.reschedule(ctx); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
                     onOpenA11y = {
@@ -393,12 +383,7 @@ private fun App() {
 private fun OverviewTab(
     state: UiState,
     snaps: List<Snap>,
-    autoOn: Boolean,
-    interval: String,
     onRefresh: () -> Unit,
-    onToggleAuto: (Boolean) -> Unit,
-    onInterval: (String) -> Unit,
-    onSaveInterval: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
     val colors = CouiTheme.colorScheme
@@ -428,46 +413,13 @@ private fun OverviewTab(
             }
         }
     }
-    Group(title = "自动刷新", footer = "关闭后不再定时拉起运营商 App / 刷新，仍可手动刷新") {
+
+    Group(title = "联通 Cookie") {
         Item(
-            icon = { VIcon(CouiIcons.Filled.Radar) },
-            summary = { T(if (autoOn) "已启用定时刷新" else "已关闭定时刷新", CouiTextKind.ItemSummary) },
-            trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
-        ) { T("自动刷新") }
-        RowDivider()
-        Item(
-            trailing = {
-                Box(
-                    Modifier
-                        .width(110.dp)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.container)
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = interval,
-                        onValueChange = onInterval,
-                        singleLine = true,
-                        textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
-                        cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-        ) { T("更新间隔（分钟）") }
-        RowDivider()
-        Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
-            T("保存间隔并重新排程")
-        }
-    }
-    Group(title = "同步") {
-        Item(
-            icon = { VIcon(CouiIcons.Filled.CloudData) },
-            summary = { T(state.apiMsg, CouiTextKind.ItemSummary) },
+            icon = { VIcon(CouiIcons.Filled.ShieldKey) },
+            summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
             trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
-        ) { T("联通接口") }
+        ) { T("状态") }
     }
     Group(title = "操作") {
         Item(icon = { VIcon(CouiIcons.Filled.Radar) }, summary = { T("联通走 Cookie；其它运营商自动拉起读取后关闭", CouiTextKind.ItemSummary) }, onClick = onRefresh) {
@@ -612,11 +564,12 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
 
 @Composable
 private fun SettingsTab(
+    carrier1: String, carrier2: String,
     prefix: String, suffix: String, fprefix: String, fsuffix: String,
-    interval: String, enabled: Boolean,
+    interval1: String, interval2: String, enabled: Boolean, autoOn: Boolean,
     onPrefix: (String) -> Unit, onSuffix: (String) -> Unit,
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
-    onInterval: (String) -> Unit, onEnabled: (Boolean) -> Unit,
+    onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
     onReadCookie: () -> Unit, onOpenA11y: () -> Unit,
 ) {
@@ -640,10 +593,18 @@ private fun SettingsTab(
         }
     }
 
-    Group(title = "自动刷新") {
-        InputItem("联通更新间隔（分钟，1-1440）", interval, onInterval, dark)
+    Group(title = "自动刷新", footer = "关闭后不再定时拉起运营商 / 刷新，仍可手动刷新") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T(if (autoOn) "已启用定时刷新" else "已关闭定时刷新", CouiTextKind.ItemSummary) },
+            trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
+        ) { T("自动刷新") }
         RowDivider()
-        Item(icon = { VIcon(CouiIcons.Filled.Radar) }, onClick = onSaveInterval) {
+        InputItem("卡1 · $carrier1 刷新频率（分钟）", interval1, onInterval1, dark)
+        RowDivider()
+        InputItem("卡2 · $carrier2 刷新频率（分钟）", interval2, onInterval2, dark)
+        RowDivider()
+        Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
             T("保存更新间隔并刷新")
         }
     }
@@ -738,6 +699,7 @@ private fun ManualEntryDialog(
         confirmAction = CouiDialogAction("保存", { save() }),
         dismissAction = CouiDialogAction("取消", { onDismiss() }),
         dark = dark,
+        placement = CouiDialogPlacement.Center,
         title = "手动录入",
     ) {
         TextField(value = b1, onValueChange = { b1 = it }, title = carrier1 + " · 剩余话费", placeholder = "元")

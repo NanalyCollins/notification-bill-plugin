@@ -66,11 +66,16 @@ final class Common {
     static final String KEY_API_APPID = "api_appid";
     static final String KEY_API_LAST = "api_last";
     static final String KEY_API_MSG = "api_msg";
+    /** 最近一次联通接口/ Cookie 是否成功（用于概览显示 Cookie 状态）。 */
+    static final String KEY_API_OK = "api_ok";
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
     /** 自动刷新间隔（分钟），App 与 SystemUI 两边共用这个键，默认 30。 */
     static final String KEY_API_INTERVAL = "api_interval";
+    /** 双卡分开刷新频率（分钟）：卡1（联通接口）/ 卡2（其它运营商）。 */
+    static final String KEY_API_INTERVAL1 = "api_interval1";
+    static final String KEY_API_INTERVAL2 = "api_interval2";
     static final String EXTRA_API_INTERVAL = "api_interval";
     static final int DEFAULT_API_INTERVAL = 30;
 

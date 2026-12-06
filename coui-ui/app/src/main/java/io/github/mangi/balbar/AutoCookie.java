@@ -62,7 +62,9 @@ final class AutoCookie {
         int m = Common.DEFAULT_API_INTERVAL;
         try {
             m = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                    .getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+                    .getInt(Common.KEY_API_INTERVAL2,
+                            ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+                                    .getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
         } catch (Throwable ignored) {
         }
         if (m < 1) m = 1;
