@@ -537,11 +537,10 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
             val ts = valid.map { it.t }
             val minT = ts.min()
             val maxT = ts.max().coerceAtLeast(minT + 1)
-            val vminAll = valid.minOf { it.r }
-            val vmaxAll = valid.maxOf { it.r }
-            val spanAll = (vmaxAll - vminAll).coerceAtLeast(0.5)
+            val vmaxAll = valid.maxOf { it.r }.coerceAtLeast(1.0)
+            val spanAll = vmaxAll
             Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
-                val axisW = 48f
+                val axisW = 76f
                 val padL = axisW
                 val padR = size.width - 12f
                 val padT = 16f
@@ -549,7 +548,7 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                 val np = android.graphics.Paint()
                 np.isAntiAlias = true
                 np.color = colors.onSurfaceVariant.toArgb()
-                np.textSize = 26f
+                np.textSize = 22f
                 np.textAlign = android.graphics.Paint.Align.RIGHT
                 for (g in 0..3) {
                     val gy = padT + (padB - padT) * g / 3f
@@ -559,8 +558,8 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                         end = androidx.compose.ui.geometry.Offset(padR, gy),
                         strokeWidth = 1f,
                     )
-                    val v = vmaxAll - (vmaxAll - vminAll) * g / 3.0
-                    val label = if (v >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
+                    val v = vmaxAll * (1.0 - g / 3.0)
+                    val label = if (v >= 10) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
                     drawContext.canvas.nativeCanvas.drawText(label, padL - 6f, gy + 9f, np)
                 }
                 carriers.forEachIndexed { ci, c ->
@@ -568,7 +567,7 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                     if (pts.isEmpty()) return@forEachIndexed
                     val color = palette[ci % palette.size]
                     fun px(t: Long) = padL + (padR - padL) * ((t - minT).toFloat() / (maxT - minT).toFloat())
-                    fun py(v: Double) = padB - (padB - padT) * ((v - vminAll).toFloat() / spanAll.toFloat())
+                    fun py(v: Double) = padB - (padB - padT) * (v.toFloat() / spanAll.toFloat())
                     if (pts.size >= 2) {
                         val area = Path()
                         area.moveTo(px(pts.first().t), padB)
