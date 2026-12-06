@@ -100,7 +100,7 @@ final class AutoCookie {
         }
         if (!ok || !out.exists() || out.length() == 0) {
             Log.w(TAG, "cookie db read fail running=" + isRunning());
-            if (launchedByUs) killUnicom();
+            if (launchIfNeeded) killUnicom();
             return false;
         }
         try {
@@ -123,7 +123,7 @@ final class AutoCookie {
             String ck = sb.toString();
             if (ck.length() < 60 || !(ck.contains("a_token=") || ck.contains("TOKEN_UID"))) {
                 Log.w(TAG, "cookie no token len=" + ck.length());
-                if (launchedByUs) killUnicom();
+                if (launchIfNeeded) killUnicom();
                 return false;
             }
             String old = sp.getString(Common.KEY_API_COOKIE, "");
@@ -136,11 +136,11 @@ final class AutoCookie {
             } catch (Throwable t) {
             }
             Log.i(TAG, "cookie pushed len=" + ck.length() + " changed=" + (!ck.equals(old)));
-            if (launchedByUs) killUnicom();
+            if (launchIfNeeded) killUnicom();
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "refresh fail", t);
-            if (launchedByUs) killUnicom();
+            if (launchIfNeeded) killUnicom();
             return false;
         }
     }
@@ -181,8 +181,9 @@ final class AutoCookie {
 
     private static void launchUnicom() {
         try {
-            Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "monkey -p " + UNICOM + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"}).waitFor();
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
+                    "monkey -p " + UNICOM + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"});
+            try { p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS); } catch (Throwable t) { try { p.destroy(); } catch (Throwable t2) {} }
             Log.i(TAG, "launched unicom for cookie");
         } catch (Throwable t) {
             Log.w(TAG, "launch fail", t);
@@ -191,7 +192,8 @@ final class AutoCookie {
 
     private static void killUnicom() {
         try {
-            Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + UNICOM}).waitFor();
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + UNICOM});
+            try { p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS); } catch (Throwable t) { try { p.destroy(); } catch (Throwable t2) {} }
             Log.i(TAG, "force-stop unicom after cookie");
         } catch (Throwable t) {
         }

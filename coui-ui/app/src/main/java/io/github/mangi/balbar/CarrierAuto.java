@@ -86,7 +86,7 @@ final class CarrierAuto {
             }
             boolean ok = StatsStore.raw(ctx).length() > before;
             Log.i(TAG, "read " + p + " ok=" + ok + " wasRunning=" + wasRunning);
-            if (!wasRunning) kill(p);
+            kill(p);   // 读取完成后一律关闭该运营商 App
         }
 
         try {
@@ -165,8 +165,13 @@ final class CarrierAuto {
 
     static void launch(String pkg) {
         try {
-            Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"}).waitFor();
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
+                    "monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"});
+            try {
+                p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                try { p.destroy(); } catch (Throwable t2) {}
+            }
             Log.i(TAG, "launch " + pkg);
         } catch (Throwable t) {
         }
@@ -174,7 +179,12 @@ final class CarrierAuto {
 
     static void kill(String pkg) {
         try {
-            Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + pkg}).waitFor();
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + pkg});
+            try {
+                p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                try { p.destroy(); } catch (Throwable t2) {}
+            }
             Log.i(TAG, "force-stop " + pkg);
         } catch (Throwable t) {
         }
