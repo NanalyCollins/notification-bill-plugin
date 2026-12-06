@@ -607,13 +607,13 @@ private fun SettingsTab(
 ) {
     val dark = CouiTheme.isDark
     Group(title = "显示样式", footer = "每行格式：流量前缀+剩余+流量后缀 ｜ 话费前缀+余额+话费后缀") {
-        InputItem("流量前缀", fprefix, onFprefix, dark)
+        InputItem("流量前缀", fprefix, onFprefix, dark, CouiIcons.Filled.CloudData)
         RowDivider()
-        InputItem("流量后缀", fsuffix, onFsuffix, dark)
+        InputItem("流量后缀", fsuffix, onFsuffix, dark, CouiIcons.Filled.CloudData)
         RowDivider()
-        InputItem("话费前缀", prefix, onPrefix, dark)
+        InputItem("话费前缀", prefix, onPrefix, dark, CouiIcons.Filled.ShieldCheck)
         RowDivider()
-        InputItem("话费后缀", suffix, onSuffix, dark)
+        InputItem("话费后缀", suffix, onSuffix, dark, CouiIcons.Filled.ShieldCheck)
         RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.SquareEyeClosed) },
@@ -632,9 +632,9 @@ private fun SettingsTab(
             trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
         ) { T("自动刷新") }
         RowDivider()
-        InputItem("卡1 · $carrier1 刷新频率（分钟）", interval1, onInterval1, dark)
+        InputItem("卡1 · $carrier1 刷新频率（分钟）", interval1, onInterval1, dark, CouiIcons.Filled.Phone)
         RowDivider()
-        InputItem("卡2 · $carrier2 刷新频率（分钟）", interval2, onInterval2, dark)
+        InputItem("卡2 · $carrier2 刷新频率（分钟）", interval2, onInterval2, dark, CouiIcons.Filled.Phone)
         RowDivider()
         Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
             T("保存更新间隔并刷新")
@@ -657,9 +657,10 @@ private fun SettingsTab(
 }
 
 @Composable
-private fun InputItem(label: String, value: String, onChange: (String) -> Unit, dark: Boolean) {
+private fun InputItem(label: String, value: String, onChange: (String) -> Unit, dark: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     val colors = CouiTheme.colorScheme
     Item(
+        icon = { if (icon != null) VIcon(icon) else Box(Modifier.size(CouiPageDefaults.iconSize)) },
         trailing = {
             Box(
                 Modifier
