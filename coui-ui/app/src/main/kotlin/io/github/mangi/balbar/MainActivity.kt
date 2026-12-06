@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -479,7 +481,7 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
         }
     }
 
-    Group(title = "趋势（剩余流量）", footer = "每个点为一次记录；按各自量程缩放，向下表示消耗") {
+    Group(title = "趋势（剩余流量）", footer = "每个点为一次记录；Y 轴为实际剩余流量（GB）") {
         FlowChart(inRange, dark, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp))
     }
 
@@ -510,7 +512,6 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
     val valid = snaps.filter { it.r >= 0 }
 
     Column(modifier) {
-        // 图例（带各自当前绝对值，可跨卡比较）
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
             carriers.forEachIndexed { ci, c ->
                 val pts = valid.filter { it.c == c }.sortedBy { it.t }
@@ -526,8 +527,7 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                 Spacer(Modifier.width(14.dp))
             }
         }
-
-        Box(Modifier.fillMaxWidth().height(160.dp)) {
+        Box(Modifier.fillMaxWidth().height(170.dp)) {
             if (valid.size < 2 || carriers.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     T("记录不足，无法绘制趋势", CouiTextKind.ItemSummary, colors.onSurfaceVariant)
@@ -537,11 +537,20 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
             val ts = valid.map { it.t }
             val minT = ts.min()
             val maxT = ts.max().coerceAtLeast(minT + 1)
+            val vminAll = valid.minOf { it.r }
+            val vmaxAll = valid.maxOf { it.r }
+            val spanAll = (vmaxAll - vminAll).coerceAtLeast(0.5)
             Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
-                val padL = 12f
+                val axisW = 48f
+                val padL = axisW
                 val padR = size.width - 12f
-                val padT = 14f
+                val padT = 16f
                 val padB = size.height - 12f
+                val np = android.graphics.Paint()
+                np.isAntiAlias = true
+                np.color = colors.onSurfaceVariant.toArgb()
+                np.textSize = 26f
+                np.textAlign = android.graphics.Paint.Align.RIGHT
                 for (g in 0..3) {
                     val gy = padT + (padB - padT) * g / 3f
                     drawLine(
@@ -550,36 +559,34 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                         end = androidx.compose.ui.geometry.Offset(padR, gy),
                         strokeWidth = 1f,
                     )
+                    val v = vmaxAll - (vmaxAll - vminAll) * g / 3.0
+                    val label = if (v >= 100) String.format(Locale.US, "%.0f", v) else String.format(Locale.US, "%.1f", v)
+                    drawContext.canvas.nativeCanvas.drawText(label, padL - 6f, gy + 9f, np)
                 }
                 carriers.forEachIndexed { ci, c ->
                     val pts = valid.filter { it.c == c }.sortedBy { it.t }
                     if (pts.isEmpty()) return@forEachIndexed
-                    val vmin = pts.minOf { it.r }
-                    val vmax = pts.maxOf { it.r }
-                    val flat = (vmax - vmin) < 0.2
-                    val span = (vmax - vmin).coerceAtLeast(0.2)
                     val color = palette[ci % palette.size]
                     fun px(t: Long) = padL + (padR - padL) * ((t - minT).toFloat() / (maxT - minT).toFloat())
-                    fun py(v: Double) = if (flat) (padT + padB) / 2f else padB - (padB - padT) * ((v - vmin).toFloat() / span.toFloat())
+                    fun py(v: Double) = padB - (padB - padT) * ((v - vminAll).toFloat() / spanAll.toFloat())
                     if (pts.size >= 2) {
-                        // 面积填充
                         val area = Path()
                         area.moveTo(px(pts.first().t), padB)
                         for (p in pts) area.lineTo(px(p.t), py(p.r))
                         area.lineTo(px(pts.last().t), padB)
                         area.close()
                         drawPath(area, color = color.copy(alpha = 0.12f))
-                        // 折线
                         val path = Path()
                         var first = true
                         for (p in pts) {
-                            val x = px(p.t); val y = py(p.r)
+                            val x = px(p.t)
+                            val y = py(p.r)
                             if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
                         }
                         drawPath(path, color = color, style = Stroke(width = 3f))
                     }
                     for (p in pts) {
-                        drawCircle(color, radius = 3.5f, center = androidx.compose.ui.geometry.Offset(px(p.t), py(p.r)))
+                        drawCircle(color, 3.5f, androidx.compose.ui.geometry.Offset(px(p.t), py(p.r)))
                     }
                 }
             }
