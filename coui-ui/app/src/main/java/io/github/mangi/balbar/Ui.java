@@ -119,4 +119,18 @@ public final class Ui {
         } catch (Throwable t) {
         }
     }
+
+    /** 重启 SystemUI，使通知栏 Hook 生效。 */
+    public static void restartSystemUi(Context c) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
+                            "kill -9 $(pidof com.android.systemui)"}).waitFor();
+                } catch (Throwable t) {
+                }
+            }
+        }, "ui-restart-sysui").start();
+    }
 }

@@ -661,7 +661,17 @@ private fun SettingsTab(
             summary = { T("广电走无障碍读屏，需开启本模块的无障碍服务", CouiTextKind.ItemSummary) },
             onClick = onOpenA11y,
         ) { T("打开无障碍设置") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T("重启 SystemUI 使通知栏 Hook 生效", CouiTextKind.ItemSummary) },
+            onClick = {
+                Ui.restartSystemUi(ctx)
+                try { android.widget.Toast.makeText(ctx, "已重启 SystemUI", android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
+            },
+        ) { T("重启 SystemUI") }
     }
+
 
     Group(title = "关于", footer = "通知栏话费插件 · LSPosed 模块") {
         Item(
