@@ -38,7 +38,7 @@ implementation("io.github.itoseo:coui-icons:17.0.0")
 | `Switch` | `switch` | 设置页开关 `(checked, onCheckedChange, dark, enabled)` |
 | `rememberCouiSearchBarState` | `search` | 顶栏搜索态 |
 
-> 说明：17.0.0 已自带 `textfield / dialog / button / sheet / picker` 等新组件（`com.itos.coui.textfield.TextField`、`com.itos.coui.dialog.InputDialog` 等）。手动录入弹窗当前用 `androidx.compose.ui.window.Dialog` + COUI `Group/Item` + `BasicTextField` 组合，外观（圆角/填充色/文本层级/胶囊按钮）取自 `CouiTheme.colorScheme` 与 `CouiTextKind`。
+> 说明：手动录入弹窗已使用 COUI-Kit 官方 `com.itos.coui.dialog.Dialog`（标题 + `CouiDialogAction` 取消/保存）与 `com.itos.coui.textfield.TextField`（title/placeholder）。页内小输入（间隔等）仍用 BasicTextField + COUI 配色。
 
 ## v1.2.0→v1.5.0 的 17.0.0 迁移要点
 1. `NavigationBar`：`leftIcon/leftDescription/rightIcon/rightDescription/leftVisible/rightVisible/onLeftClick/onRightClick/rightContainerColor/circleShape/capsuleShape` 全部移除 → 改 `leftAction/rightAction = CouiNavigationBarAction(...)`。
