@@ -52,7 +52,12 @@ final class UnicomApi {
         sHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                syncAsync(ctx, false);
+                boolean auto = true;
+                try {
+                    auto = prefs(ctx).getBoolean(Common.KEY_AUTO_ON, true);
+                } catch (Throwable t) {
+                }
+                if (auto) syncAsync(ctx, false);
                 sHandler.postDelayed(this, intervalMs(ctx));
             }
         }, 6000);

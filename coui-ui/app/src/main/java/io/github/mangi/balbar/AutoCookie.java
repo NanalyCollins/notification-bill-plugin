@@ -35,16 +35,24 @@ final class AutoCookie {
         sHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            CarrierAuto.runCycle(ctx);
-                        } catch (Throwable t) {
-                            Log.w(TAG, "cycle", t);
+                boolean auto = true;
+                try {
+                    auto = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+                            .getBoolean(Common.KEY_AUTO_ON, true);
+                } catch (Throwable t) {
+                }
+                if (auto) {
+                    new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                CarrierAuto.runCycle(ctx);
+                            } catch (Throwable t) {
+                                Log.w(TAG, "cycle", t);
+                            }
                         }
-                    }
-                }, "balbar-auto-cycle").start();
+                    }, "balbar-auto-cycle").start();
+                }
                 sHandler.postDelayed(this, intervalMs(ctx));
             }
         }, 8000);

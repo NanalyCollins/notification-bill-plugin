@@ -55,8 +55,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.Dialog
 import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.textfield.TextField
 import com.itos.coui.floatingactionbutton.CouiFabColor
 import com.itos.coui.floatingactionbutton.CouiFabDefaults
 import com.itos.coui.icons.CouiIcons
@@ -115,6 +117,7 @@ data class UiState(
     val fprefix: String,
     val fsuffix: String,
     val enabled: Boolean,
+    val autoOn: Boolean,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -131,6 +134,7 @@ private fun readState(ctx: Context): UiState {
         fprefix = g(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX),
         fsuffix = g(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX),
         enabled = sp.getBoolean(Common.KEY_ENABLED, true),
+        autoOn = sp.getBoolean(Common.KEY_AUTO_ON, true),
     )
 }
 
@@ -348,7 +352,21 @@ private fun App() {
                 .padding(bottom = 180.dp)
         ) {
             when (tab) {
-                0 -> OverviewTab(state, snaps, onRefresh = { doRefresh() })
+                0 -> OverviewTab(
+                    state = state,
+                    snaps = snaps,
+                    autoOn = state.autoOn,
+                    interval = interval,
+                    onRefresh = { doRefresh() },
+                    onToggleAuto = { v ->
+                        ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                            .putBoolean(Common.KEY_AUTO_ON, v).apply()
+                        Ui.reschedule(ctx)
+                        ver++
+                    },
+                    onInterval = { interval = it },
+                    onSaveInterval = { saveInterval() },
+                )
                 1 -> StatsTab(snaps, range, onRange = { range = it }, dark = dark)
                 else -> SettingsTab(
                     prefix, suffix, fprefix, fsuffix, interval, enabled,
@@ -372,12 +390,23 @@ private fun App() {
 // ---------------------------------------------------------------- 概览
 
 @Composable
-private fun OverviewTab(state: UiState, snaps: List<Snap>, onRefresh: () -> Unit) {
+private fun OverviewTab(
+    state: UiState,
+    snaps: List<Snap>,
+    autoOn: Boolean,
+    interval: String,
+    onRefresh: () -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
+    onInterval: (String) -> Unit,
+    onSaveInterval: () -> Unit,
+) {
+    val dark = CouiTheme.isDark
+    val colors = CouiTheme.colorScheme
     val carriers = snaps.map { it.c }.distinct()
     Group(title = "当前状态", footer = "数据来源：联通接口 / 广电无障碍读屏") {
         if (carriers.isEmpty()) {
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }) {
-                T("暂无数据，点右下刷新或读取 Cookie", CouiTextKind.ItemSummary)
+                T("暂无数据，点右下刷新或点击刷新", CouiTextKind.ItemSummary)
             }
         } else {
             carriers.forEachIndexed { idx, c ->
@@ -399,18 +428,46 @@ private fun OverviewTab(state: UiState, snaps: List<Snap>, onRefresh: () -> Unit
             }
         }
     }
+    Group(title = "自动刷新", footer = "关闭后不再定时拉起运营商 App / 刷新，仍可手动刷新") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T(if (autoOn) "已启用定时刷新" else "已关闭定时刷新", CouiTextKind.ItemSummary) },
+            trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
+        ) { T("自动刷新") }
+        RowDivider()
+        Item(
+            trailing = {
+                Box(
+                    Modifier
+                        .width(110.dp)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.container)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = interval,
+                        onValueChange = onInterval,
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+        ) { T("更新间隔（分钟）") }
+        RowDivider()
+        Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
+            T("保存间隔并重新排程")
+        }
+    }
     Group(title = "同步") {
         Item(
             icon = { VIcon(CouiIcons.Filled.CloudData) },
             summary = { T(state.apiMsg, CouiTextKind.ItemSummary) },
             trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
         ) { T("联通接口") }
-        RowDivider()
-        Item(
-            icon = { VIcon(CouiIcons.Filled.Radar) },
-            summary = { T("每 ${state.interval} 分钟自动拉取一次", CouiTextKind.ItemSummary) },
-            trailing = { T(if (state.enabled) "已启用" else "已关闭", CouiTextKind.ItemValue) },
-        ) { T("自动刷新") }
     }
     Group(title = "操作") {
         Item(icon = { VIcon(CouiIcons.Filled.Radar) }, summary = { T("联通走 Cookie；其它运营商自动拉起读取后关闭", CouiTextKind.ItemSummary) }, onClick = onRefresh) {
@@ -418,7 +475,6 @@ private fun OverviewTab(state: UiState, snaps: List<Snap>, onRefresh: () -> Unit
         }
     }
 }
-
 // ---------------------------------------------------------------- 流量统计
 
 @Composable
@@ -636,7 +692,7 @@ private fun InputItem(label: String, value: String, onChange: (String) -> Unit, 
 
 
 
-// ---------------------------------------------------------------- 手动录入弹窗（COUI Group/Item）
+// ---------------------------------------------------------------- 手动录入弹窗（COUI Dialog + TextField）
 
 @Composable
 private fun ManualEntryDialog(
@@ -647,7 +703,6 @@ private fun ManualEntryDialog(
     onSaved: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
-    val colors = CouiTheme.colorScheme
     val sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
     var b1 by remember { mutableStateOf(sp.getString(Common.KEY_BALANCE1, "") ?: "") }
     var r1 by remember { mutableStateOf(sp.getString(Common.KEY_REMAIN1, "") ?: "") }
@@ -678,78 +733,19 @@ private fun ManualEntryDialog(
         onSaved()
     }
 
-    val shape = RoundedCornerShape(28.dp)
-    Dialog(onDismissRequest = onDismiss) {
-        Box(
-            Modifier
-                .fillMaxWidth(0.94f)
-                .shadow(24.dp, shape)
-                .clip(shape)
-                .background(colors.background)
-        ) {
-            Column(
-                Modifier
-                    .heightIn(max = 640.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp)
-            ) {
-                Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                    T("手动录入", CouiTextKind.GroupTitle)
-                }
-                Group(title = carrier1) {
-                    EntryRow("剩余话费（元）", b1) { b1 = it }
-                    Divider()
-                    EntryRow("剩余流量（如 20GB）", r1) { r1 = it }
-                }
-                Spacer(Modifier.height(6.dp))
-                Group(title = carrier2) {
-                    EntryRow("剩余话费（元）", b2) { b2 = it }
-                    Divider()
-                    EntryRow("剩余流量（如 20GB）", r2) { r2 = it }
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.clip(RoundedCornerShape(50)).clickable { onDismiss() }.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        T("取消", CouiTextKind.ItemTitle, colors.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.clip(RoundedCornerShape(50)).background(colors.accent).clickable { save() }.padding(horizontal = 24.dp, vertical = 10.dp)) {
-                        T("保存", CouiTextKind.ItemTitle, colors.onAccent)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
+    Dialog(
+        onDismissRequest = onDismiss,
+        confirmAction = CouiDialogAction("保存", { save() }),
+        dismissAction = CouiDialogAction("取消", { onDismiss() }),
+        dark = dark,
+        title = "手动录入",
+    ) {
+        TextField(value = b1, onValueChange = { b1 = it }, title = carrier1 + " · 剩余话费", placeholder = "元")
+        Spacer(Modifier.height(8.dp))
+        TextField(value = r1, onValueChange = { r1 = it }, title = carrier1 + " · 剩余流量", placeholder = "如 20GB")
+        Spacer(Modifier.height(14.dp))
+        TextField(value = b2, onValueChange = { b2 = it }, title = carrier2 + " · 剩余话费", placeholder = "元")
+        Spacer(Modifier.height(8.dp))
+        TextField(value = r2, onValueChange = { r2 = it }, title = carrier2 + " · 剩余流量", placeholder = "如 20GB")
     }
-}
-
-@Composable
-private fun EntryRow(label: String, value: String, onChange: (String) -> Unit) {
-    val colors = CouiTheme.colorScheme
-    Item(
-        trailing = {
-            Box(
-                Modifier
-                    .width(150.dp)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.container)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
-                    singleLine = true,
-                    textStyle = TextStyle(color = colors.onSurface, fontSize = 14.sp),
-                    cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-    ) { T(label, CouiTextKind.ItemTitle) }
 }
