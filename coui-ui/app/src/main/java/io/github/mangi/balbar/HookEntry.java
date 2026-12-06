@@ -1,4 +1,4 @@
-package io.github.mangi.balbar;
+package io.github.collins.balbar;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XposedBridge;

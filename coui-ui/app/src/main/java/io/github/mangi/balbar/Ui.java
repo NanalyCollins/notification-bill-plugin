@@ -1,4 +1,4 @@
-package io.github.mangi.balbar;
+package io.github.collins.balbar;
 
 import android.content.Context;
 import android.content.Intent;

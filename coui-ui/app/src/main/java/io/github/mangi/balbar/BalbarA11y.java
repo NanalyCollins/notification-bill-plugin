@@ -1,4 +1,4 @@
-package io.github.mangi.balbar;
+package io.github.collins.balbar;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;

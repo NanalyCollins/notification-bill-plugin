@@ -1,4 +1,4 @@
-package io.github.mangi.balbar;
+package io.github.collins.balbar;
 
 /** 模块与 SystemUI 之间共享的常量（余额经广播同步，无需重启 SystemUI）。 */
 final class Common {
@@ -6,7 +6,7 @@ final class Common {
     static final String TAG = "[BalBar] ";
 
     /** 模块 App -> SystemUI 的余额同步广播。 */
-    static final String ACTION_PUSH = "io.github.mangi.balbar.PUSH";
+    static final String ACTION_PUSH = "io.github.collins.balbar.PUSH";
 
     static final String EXTRA_BALANCE = "balance";
     /** 按卡读到的余额（卡1 / 卡2，无障碍读屏）。 */

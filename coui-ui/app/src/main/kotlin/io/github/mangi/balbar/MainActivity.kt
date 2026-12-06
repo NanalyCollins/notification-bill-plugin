@@ -1,4 +1,4 @@
-package io.github.mangi.balbar
+package io.github.collins.balbar
 
 import android.content.Context
 import android.content.Intent
@@ -606,6 +606,14 @@ private fun SettingsTab(
     onReadCookie: () -> Unit, onOpenA11y: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ver = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
+    fun openUrl(u: String) {
+        try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+        }
+    }
     Group(title = "显示样式", footer = "每行格式：流量前缀+剩余+流量后缀 ｜ 话费前缀+余额+话费后缀") {
         InputItem("流量前缀", fprefix, onFprefix, dark, CouiIcons.Filled.CloudData)
         RowDivider()
@@ -654,7 +662,34 @@ private fun SettingsTab(
             onClick = onOpenA11y,
         ) { T("打开无障碍设置") }
     }
+
+    Group(title = "关于", footer = "通知栏话费插件 · LSPosed 模块") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.SafeBox) },
+            summary = { T("当前版本", CouiTextKind.ItemSummary) },
+            trailing = { T(ver, CouiTextKind.ItemValue) },
+        ) { T("版本") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.CloudData) },
+            summary = { T("github.com/NanalyCollins/notification-bill-plugin", CouiTextKind.ItemSummary) },
+            onClick = { openUrl("https://github.com/NanalyCollins/notification-bill-plugin") },
+        ) { T("项目仓库") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T("对比 GitHub 最新 Release", CouiTextKind.ItemSummary) },
+            onClick = { Updater.check(ctx) },
+        ) { T("检查更新") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Grid) },
+            summary = { T("github.com/ItosEO/COUI-Kit", CouiTextKind.ItemSummary) },
+            onClick = { openUrl("https://github.com/ItosEO/COUI-Kit") },
+        ) { T("COUI-Kit 仓库") }
+    }
 }
+
 
 @Composable
 private fun InputItem(label: String, value: String, onChange: (String) -> Unit, dark: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {

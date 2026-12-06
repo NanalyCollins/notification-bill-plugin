@@ -4,17 +4,17 @@ plugins {
 }
 
 android {
-    namespace = "io.github.mangi.balbar"
+    namespace = "io.github.collins.balbar"
     compileSdk = 37
     compileSdkMinor = 2
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "io.github.mangi.balbar"
+        applicationId = "io.github.collins.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.7.0"
+        versionCode = 28
+        versionName = "1.7.2"
     }
 
     buildFeatures {
