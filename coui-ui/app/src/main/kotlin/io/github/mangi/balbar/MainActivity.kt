@@ -508,63 +508,80 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
     val palette = listOf(colors.accent, Color(0xFF34C759), Color(0xFFFF9F0A), Color(0xFFBF5AF2))
     val carriers = snaps.map { it.c }.distinct()
     val valid = snaps.filter { it.r >= 0 }
-    Box(modifier.height(180.dp)) {
-        if (valid.size < 2 || carriers.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                T("记录不足，无法绘制趋势", CouiTextKind.ItemSummary, colors.onSurfaceVariant)
-            }
-            return@Box
-        }
-        val ts = valid.map { it.t }
-        val minT = ts.min()
-        val maxT = ts.max().coerceAtLeast(minT + 1)
-        Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
-            val padL = 12f
-            val padR = size.width - 12f
-            val padT = 16f
-            val padB = size.height - 12f
-            for (g in 0..3) {
-                val gy = padT + (padB - padT) * g / 3f
-                drawLine(
-                    color = colors.outlineVariant.copy(alpha = 0.45f),
-                    start = androidx.compose.ui.geometry.Offset(padL, gy),
-                    end = androidx.compose.ui.geometry.Offset(padR, gy),
-                    strokeWidth = 1f,
-                )
-            }
+
+    Column(modifier) {
+        // 图例（带各自当前绝对值，可跨卡比较）
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
             carriers.forEachIndexed { ci, c ->
                 val pts = valid.filter { it.c == c }.sortedBy { it.t }
-                if (pts.isEmpty()) return@forEachIndexed
-                val vmin = pts.minOf { it.r }
-                val vmax = pts.maxOf { it.r }
-                val flat = (vmax - vmin) < 0.2
-                val span = (vmax - vmin).coerceAtLeast(0.2)
-                val color = palette[ci % palette.size]
-                fun px(t: Long) = padL + (padR - padL) * ((t - minT).toFloat() / (maxT - minT).toFloat())
-                fun py(v: Double) = if (flat) (padT + padB) / 2f else padB - (padB - padT) * ((v - vmin).toFloat() / span.toFloat())
-                if (pts.size >= 2) {
-                    val path = Path()
-                    var first = true
-                    for (p in pts) {
-                        val x = px(p.t)
-                        val y = py(p.r)
-                        if (first) {
-                            path.moveTo(x, y); first = false
-                        } else path.lineTo(x, y)
-                    }
-                    drawPath(path, color = color, style = Stroke(width = 3f))
+                val cur = pts.lastOrNull()?.r
+                val col = palette[ci % palette.size]
+                Box(Modifier.padding(end = 4.dp, top = 4.dp).size(8.dp).clip(CircleShape).background(col))
+                Spacer(Modifier.width(5.dp))
+                T(c, CouiTextKind.ItemValue, colors.onSurface)
+                if (cur != null) {
+                    Spacer(Modifier.width(4.dp))
+                    T(gb(cur), CouiTextKind.ItemValue, col)
                 }
-                for (p in pts) {
-                    drawCircle(color, radius = 3.5f, center = androidx.compose.ui.geometry.Offset(px(p.t), py(p.r)))
-                }
+                Spacer(Modifier.width(14.dp))
             }
         }
-        Row(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 8.dp)) {
-            carriers.forEachIndexed { ci, c ->
-                Box(Modifier.padding(end = 4.dp).size(8.dp).clip(CircleShape).background(palette[ci % palette.size]))
-                Spacer(Modifier.width(4.dp))
-                T(c, CouiTextKind.ItemValue, colors.onSurfaceVariant)
-                Spacer(Modifier.width(12.dp))
+
+        Box(Modifier.fillMaxWidth().height(160.dp)) {
+            if (valid.size < 2 || carriers.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    T("记录不足，无法绘制趋势", CouiTextKind.ItemSummary, colors.onSurfaceVariant)
+                }
+                return@Box
+            }
+            val ts = valid.map { it.t }
+            val minT = ts.min()
+            val maxT = ts.max().coerceAtLeast(minT + 1)
+            Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
+                val padL = 12f
+                val padR = size.width - 12f
+                val padT = 14f
+                val padB = size.height - 12f
+                for (g in 0..3) {
+                    val gy = padT + (padB - padT) * g / 3f
+                    drawLine(
+                        color = colors.outlineVariant.copy(alpha = 0.45f),
+                        start = androidx.compose.ui.geometry.Offset(padL, gy),
+                        end = androidx.compose.ui.geometry.Offset(padR, gy),
+                        strokeWidth = 1f,
+                    )
+                }
+                carriers.forEachIndexed { ci, c ->
+                    val pts = valid.filter { it.c == c }.sortedBy { it.t }
+                    if (pts.isEmpty()) return@forEachIndexed
+                    val vmin = pts.minOf { it.r }
+                    val vmax = pts.maxOf { it.r }
+                    val flat = (vmax - vmin) < 0.2
+                    val span = (vmax - vmin).coerceAtLeast(0.2)
+                    val color = palette[ci % palette.size]
+                    fun px(t: Long) = padL + (padR - padL) * ((t - minT).toFloat() / (maxT - minT).toFloat())
+                    fun py(v: Double) = if (flat) (padT + padB) / 2f else padB - (padB - padT) * ((v - vmin).toFloat() / span.toFloat())
+                    if (pts.size >= 2) {
+                        // 面积填充
+                        val area = Path()
+                        area.moveTo(px(pts.first().t), padB)
+                        for (p in pts) area.lineTo(px(p.t), py(p.r))
+                        area.lineTo(px(pts.last().t), padB)
+                        area.close()
+                        drawPath(area, color = color.copy(alpha = 0.12f))
+                        // 折线
+                        val path = Path()
+                        var first = true
+                        for (p in pts) {
+                            val x = px(p.t); val y = py(p.r)
+                            if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
+                        }
+                        drawPath(path, color = color, style = Stroke(width = 3f))
+                    }
+                    for (p in pts) {
+                        drawCircle(color, radius = 3.5f, center = androidx.compose.ui.geometry.Offset(px(p.t), py(p.r)))
+                    }
+                }
             }
         }
     }
