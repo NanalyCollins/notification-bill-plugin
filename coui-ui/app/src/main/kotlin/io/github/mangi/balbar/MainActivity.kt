@@ -202,8 +202,7 @@ private fun VIcon(v: ImageVector, size: androidx.compose.ui.unit.Dp = 22.dp, tin
         painter = rememberVectorPainter(v),
         contentDescription = null,
         modifier = Modifier.size(size),
-        colorFilter = if (tint == Color.Unspecified) null
-        else androidx.compose.ui.graphics.ColorFilter.tint(tint),
+        colorFilter = if (tint == Color.Unspecified) null else androidx.compose.ui.graphics.ColorFilter.tint(tint),
     )
 }
 
@@ -390,7 +389,13 @@ private fun OverviewTab(
     val dark = CouiTheme.isDark
     val colors = CouiTheme.colorScheme
     val carriers = snaps.map { it.c }.distinct()
-    Group(title = "当前状态", footer = "数据来源：联通接口 / 广电无障碍读屏") {
+    val detectedCarriers = carriers.ifEmpty { listOf(state.carrier1, state.carrier2).filter { it.isNotBlank() } }
+    val srcFooter = if (detectedCarriers.isEmpty()) "暂无识别到运营商"
+        else "数据来源：" + detectedCarriers.joinToString(" / ") { c ->
+            if (c.contains("联通")) "$c 接口" else "$c 无障碍读屏"
+        }
+
+    Group(title = "当前状态", footer = srcFooter) {
         if (carriers.isEmpty()) {
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }) {
                 T("暂无数据，点右下刷新或点击刷新", CouiTextKind.ItemSummary)
@@ -482,7 +487,7 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
     }
 
     Group(title = "趋势（剩余流量）", footer = "每个点为一次记录；Y 轴为实际剩余流量（GB）") {
-        FlowChart(inRange, dark, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp))
+        FlowChart(inRange, dark, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), xMin = if (range == 3 && inRange.isNotEmpty()) inRange.minOf { it.t } else cutoff, xMax = now)
     }
 
     Group(title = "最近记录") {
@@ -505,7 +510,7 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
 }
 
 @Composable
-private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
+private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier, xMin: Long, xMax: Long) {
     val colors = CouiTheme.colorScheme
     val palette = listOf(colors.accent, Color(0xFF34C759), Color(0xFFFF9F0A), Color(0xFFBF5AF2))
     val carriers = snaps.map { it.c }.distinct()
@@ -534,9 +539,8 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
                 }
                 return@Box
             }
-            val ts = valid.map { it.t }
-            val minT = ts.min()
-            val maxT = ts.max().coerceAtLeast(minT + 1)
+            val minT = xMin
+            val maxT = xMax.coerceAtLeast(minT + 1)
             val vmaxAll = valid.maxOf { it.r }.coerceAtLeast(1.0)
             val spanAll = vmaxAll
             Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
