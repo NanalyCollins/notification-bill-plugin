@@ -27,6 +27,7 @@
 - **重启 SystemUI**：一键 `kill` SystemUI 进程使其自动重启，让通知栏 Hook 立即生效。
 - **关于页**：版本、项目仓库、**检查更新**（对比 GitHub 最新 Release）、COUI-Kit 仓库。
 - **手动录入**：双卡话费/流量弹窗（COUI Dialog + TextField）。
+- **旋转锁定保护**：自动读取要拉起营业厅 App，而 vivo 在任意 App 启动时会解掉系统旋转锁；模块在拉起前 `snapshot`、读完关闭后 `restore`，不影响你原有的方向锁定（`Rot`）。
 
 ## 目录结构
 
