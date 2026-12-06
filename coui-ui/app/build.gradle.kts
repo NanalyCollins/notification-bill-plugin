@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mangi.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.4.2"
+        versionCode = 13
+        versionName = "1.5.0"
     }
 
     buildFeatures {
@@ -62,7 +62,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    implementation("io.github.itoseo:coui:0.0.1-alpha12")
-    implementation("io.github.itoseo:coui-icons:0.0.1-alpha12")
+    implementation("io.github.itoseo:coui:17.0.0")
+    implementation("io.github.itoseo:coui-icons:17.0.0")
     compileOnly(files("libs/xposed-stub.jar"))
 }

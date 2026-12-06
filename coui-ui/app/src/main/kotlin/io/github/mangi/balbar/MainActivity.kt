@@ -65,6 +65,7 @@ import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
 import com.itos.coui.layout.Item
 import com.itos.coui.layout.Scaffold
+import com.itos.coui.navigation.CouiNavigationBarAction
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
 import com.itos.coui.search.rememberCouiSearchBarState
@@ -296,7 +297,6 @@ private fun App() {
     val header = behavior.state
     val search = rememberCouiSearchBarState(false)
     val renderer = remember { CouiFloatingRenderer() }
-    val fabColor = CouiFabDefaults.containerColor(CouiFabColor.Notes, dark)
 
     val titles = listOf("话费概览", "流量统计", "设置")
     val navItems = listOf(
@@ -316,7 +316,7 @@ private fun App() {
                 color = colors.onSurface,
                 backgroundColor = colors.background,
                 dark = dark,
-            ) {}
+            )
         },
         floatingActionButton = {
             NavigationBar(
@@ -324,17 +324,16 @@ private fun App() {
                 renderer = renderer,
                 items = navItems,
                 selectedIndex = tab,
-                leftIcon = CouiIcons.Filled.Radar,
-                leftDescription = "刷新",
-                rightIcon = CouiIcons.Filled.Add,
-                rightDescription = "记录一次快照",
-                leftVisible = true,
-                rightVisible = true,
-                rightContainerColor = fabColor,
-                onLeftClick = { doRefresh() },
-                onRightClick = { showManual = true },
-                circleShape = CircleShape,
-                capsuleShape = RoundedCornerShape(50),
+                leftAction = CouiNavigationBarAction(
+                    icon = CouiIcons.Filled.Radar,
+                    contentDescription = "刷新",
+                    onClick = { doRefresh() },
+                ),
+                rightAction = CouiNavigationBarAction(
+                    icon = CouiIcons.Filled.Add,
+                    contentDescription = "手动录入",
+                    onClick = { showManual = true },
+                ),
                 dark = dark,
                 onSelection = { tab = it; scope.launch { scroll.animateScrollTo(0) } },
             )
