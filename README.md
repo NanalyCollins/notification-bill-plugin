@@ -1,87 +1,69 @@
-# 通知栏话费插件（balbar）源码包
+# 通知栏话费插件（BalBar）
 
-在通知面板的「流量信息」两行里显示双卡话费/剩余流量。LSPosed 模块（SystemUI）+ 普通 App（设置页 / 无障碍 / 后台服务）。
+在 OriginOS 通知面板的「流量信息」两行里显示双卡话费 / 剩余流量，并附带统计、提醒、自动刷新等。由 **LSPosed 模块（SystemUI 侧改写）** + **普通 App（Compose 设置界面 / 无障碍 / 前台保活 / 接口）** 组成。
 
-- 包名：`io.github.mangi.balbar`
+- 包名：`io.github.collins.balbar`
 - 目标系统：OriginOS / Android 15、16（vivo V2426A 实测）
-- 编译：命令行 javac + d8 + apksigner（无 Gradle），见 build 脚本
-- 本包版本：2026-12-05 最新（含「仅联网卡显示」修复、流量前后缀、广电 hook 取数）
+- 界面：**Jetpack Compose + COUI-Kit**（ColorOS「凝光」组件库 17.0.0），源码在 `coui-ui/`
+- 历史：旧的原生 View 版仍在 `src/`（仅存档），当前实际构建以 `coui-ui/` 为准
 
-## 自动更新
-联通的自动刷新间隔可在设置页配置（1–1440 分钟，默认 30；键 `api_interval`）。
-App 进程（KeepAlive 前台服务）会按该间隔用 root 从联通 App 的 WebView Cookie 库重读最新 Cookie 并触发同步，Cookie 过期后只要联通 App 登录态还在即可自动恢复。
+## 数据来源
 
-## 数据源（现状）
-| 卡 | 来源 |
-|---|---|
-| 联通 | App 内 Cookie（root 直读 `app_webview/Default/Cookies` 明文 value）→ SystemUI 进程内直调 `queryUserInfoSeven` |
-| 广电 | 无障碍读屏（打开广电 App 首页读页面文本） |
-| 移动 | 未接入（App 反注入 + 接口双加密） |
+| 卡 | 获取方式 | 说明 |
+|---|---|---|
+| 联通 | App 内 Cookie → 直调 `queryUserInfoSeven` | root 读联通 App 的 `app_webview/Default/Cookies`（明文 `a_token` 等）；Cookie 有效直接用接口刷新，**失效才**打开联通 App 重取并自动关闭 |
+| 广电 / 移动 / 电信 | **无障碍读屏** | 自动拉起营业厅 App → 无障碍读取首页话费/流量 → **读完自动 `force-stop` 关闭**；识别当前 SIM 运营商自动匹配 |
 
-已移除：手机管家套餐读取、短信解析、网页登录。
+- 数据源描述（概览页）按**实际有数据的卡**动态生成，没有某卡就不显示该卡。
+- 广电接口化未做成：其 WebView Cookie 库为空、登录态是应用级 token，且业务接口加固 + 证书校验，抓包被拒（详见 `项目/cbn/记录`，不入库）。
 
-## 通知面板显示规则
-- 双卡模式（`data_usage_show_flow_dual_value=2`）：两行都改写
-- 仅联网卡模式（`=1`）：vivo 给另一张卡传 `null`，模块把该行留空，只改写联网那张卡
-- 每行显示：`流量前缀 + 剩余流量 + 流量后缀 ｜ 话费前缀 + 余额 + 话费后缀`（前后缀可在设置页自定义）
+## 功能
 
-## 文件结构
+- **通知栏显示**：双卡话费 + 剩余流量，前后缀可自定义；单/双卡模式处理。
+- **通知提醒**：话费余额 < 10 元、流量剩余到 10G / 5G / 1G / 0G 各提醒一次。
+- **统计页**：区间（今天/7天/30天/全部）用量、趋势图（Y 轴 0~最大剩余、按区间统一起点、数据点/网格/面积）、最近记录。
+- **自动刷新**：设置页开关 + **双卡分别刷新频率**（卡1/卡2 自动显示识别到的运营商名），关闭后仍可手动刷新。
+- **无障碍持久化**：用 root 定时（60s）+ 启动时把本应用无障碍写回 `enabled_accessibility_services`；需要读非联通运营商前也会先自动开启无障碍。
+- **重启 SystemUI**：一键 `kill` SystemUI 进程使其自动重启，让通知栏 Hook 立即生效。
+- **关于页**：版本、项目仓库、**检查更新**（对比 GitHub 最新 Release）、COUI-Kit 仓库。
+- **手动录入**：双卡话费/流量弹窗（COUI Dialog + TextField）。
+
+## 目录结构
+
 ```
-src/io/github/mangi/balbar/
-  HookEntry.java      LSPosed 入口（按包名分发）
-  Bar.java            SystemUI 侧：hook setSimcardFlow 并改写两行文本（含 null 卡处理）
-  Common.java         常量与 prefs 键
-  MainActivity.java   设置页（双卡手填 / 接口同步 / 显示样式 / 读 Cookie / 无障碍）
-  KeepAlive.java      前台保活服务（含接口定时同步）
-  BalbarA11y.java     无障碍读屏（联通/广电页面文本解析）
-  UnicomApi.java      SystemUI 内 HTTPS 拉联通话费流量（Cookie 由 root 直读或广播注入）
-  CbnProbe.java       广电进程 hook：读 tvFlow/tvFee 取数；网络/类加载探测默认关闭
-  CmccProbe.java      移动进程 hook（移动反注入，不生效，保留）
-  UnicomProbe.java    联通进程 hook（联通拒注入，保留）
-  DumpProbe.java      脱壳探测（默认不启用；壳走 native，Java 层脱不出）
-  PlanLoader.java     手机管家套餐读取（已停用）
-  SmsReceiver.java    短信解析（已停用，no-op）
-  BalanceParser.java  短信文本解析工具
-stub/                 编译期 Xposed 桩（不进 APK）
-res/ assets/          AndroidManifest.xml 与资源
-build_full.sh         全量构建：javac → d8 → 复用底包换 manifest+dex → 签名
-build.sh / build_dex*.sh  其他构建变体
-mkman.js              给已装 APK 的 manifest 注入 INTERNET 等（自写 AXML 工具）
-tools/refresh-cookie.sh   root 一键从联通 App 读 Cookie 并广播注入
-tools/抓cookie.sh / update-cookie.md   MITM 抓 Cookie 的备用流程
+coui-ui/                     当前实际构建工程（Compose + COUI-Kit）
+  app/src/main/java/io/github/mangi/balbar/   Java（Xposed/接口/无障碍/保活/通知/图标）
+  app/src/main/kotlin/io/github/mangi/balbar/ MainActivity.kt（Compose UI）
+  app/src/main/assets/xposed_init             LSPosed 入口 -> io.github.collins.balbar.HookEntry
+  build_coui.sh                               构建脚本
+COUI-KIT-USAGE.md            调用的 COUI-Kit 组件/接口清单（指向上游仓库）
+src/                         旧版原生 View 源码（历史存档，非当前构建）
 ```
+
+## 依赖
+
+- `io.github.itoseo:coui:17.0.0`（上游 https://github.com/ItosEO/COUI-Kit ）
+- `io.github.itoseo:coui-icons:17.0.0`
+- Compose BOM 2026.09.00 / activity-compose 1.13.0；compileSdk 37 / minSdk 34
 
 ## 构建
-需要 android-36 android.jar、build-tools 的 d8、apksigner，及一份底 APK（`base/base.apk`，本包未附带，需自行放入已安装版本）。
 
-```bash
-./build_full.sh    # 产出 out3/BalBar.apk
-```
+见 `coui-ui/build_coui.sh` 与 `COUI-KIT-USAGE.md`：
+- Gradle 9.5.0 + AGP 9.3.2（本机 arm64：aapt2 走 qemu 包装）
+- 需要自带签名 `keystore.jks`（不入库）
 
-## 签名
-构建脚本用 `keystore.jks`（本包未附带私钥）。请替换为你自己的 keystore 并改脚本里的别名/密码。
+## 安装前提
 
-## 已知限制
-- SystemUI 侧改动需重启 SystemUI（或整机）才加载新 dex。
-- 联通 Cookie 约 60 天过期，用 `tools/refresh-cookie.sh` 或 App「从联通 App 读取 Cookie」刷新。
-- 广电进程内的 hook 广播到不了 SystemUI，广电数据由无障碍读屏提供。
-- 移动 App 反注入、接口双加密，未接入；无移动卡时其数据不会覆盖其它卡（slot=-1）。
+- Magisk / KernelSU + **LSPosed**：启用本模块并勾选作用域（`com.android.systemui`、联通、广电等）。
+- **root**：读联通 Cookie、拉起/关闭营业厅 App、写回无障碍、重启 SystemUI。
+- 无障碍：可用「设置页 / root 持久化」自动写回；首次安装后如未生效可在系统设置手动开一次。
 
-## AI 声明
+## 与旧版（v1.0.x）的区别
 
-本项目的源码、构建脚本与文档在 **AI 助手辅助下开发**：
+- UI 从原生 View 改为 **Compose + COUI-Kit**（`coui-ui/`）。
+- 包名 `io.github.mangi.balbar` → **`io.github.collins.balbar`**（LSPosed 需按新包重新启用作用域，旧包建议卸载）。
+- 新增：统计趋势图、通知提醒、双卡独立刷新频率、无障碍 root 持久化、重启 SystemUI、检查更新、App 图标重绘。
 
-- 代码主要由 AI 编程助手生成与迭代，作者负责需求提出、审阅、真机验证与发布
-- 所有功能均经作者在 vivo V2426A / OriginOS 上实测后才发布
-- 仓库不包含任何账户凭据、Cookie 或他人数据；运行时读取的登录态仅保存在本机，不上传
-- 使用本项目产生的任何后果由使用者自行承担
+## 版本 / 下载
 
-## 作者
-
-- 柯林斯家族一代目（[@NanalyCollins](https://github.com/NanalyCollins)）
-
-## UI 与 COUI-Kit
-自 v1.2.0 起设置/统计界面改用 **COUI-Kit（ColorOS「凝光」Compose 组件库 io.github.itoseo:coui:17.0.0（上游仓库 https://github.com/ItosEO/COUI-Kit））** 构建，源码在 **`coui-ui/`**（Gradle 工程）；旧的原生 View 版仍在 `src/`（历史保留）。
-- 调用的全部 COUI 组件/接口清单见 **[COUI-KIT-USAGE.md](COUI-KIT-USAGE.md)**。
-- 构建：`coui-ui/build_coui.sh`（本机 arm64：aapt2 走 qemu 包装，见文档）。
-- 依赖签名密钥 `keystore.jks` 不入库，构建前需自备。
+- Releases：https://github.com/NanalyCollins/notification-bill-plugin/releases

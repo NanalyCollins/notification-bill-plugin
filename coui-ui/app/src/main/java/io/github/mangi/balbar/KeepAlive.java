@@ -46,6 +46,7 @@ public class KeepAlive extends Service {
         try {
             UnicomApi.schedule(this);
             AutoCookie.schedule(this);
+            A11yKeeper.schedule(this);
             Log.i("BalBarKeep", "api scheduler started");
         } catch (Throwable t) {
             Log.w("BalBarKeep", "api schedule failed: " + t);
