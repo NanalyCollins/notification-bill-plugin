@@ -179,6 +179,7 @@ public class BalbarA11y extends AccessibilityService {
             }
             log("got " + pkg + " " + logLine);
             push();
+            if (!UNICOM.equals(pkg)) closeApp(pkg);
         }
         // 无论是否匹配都打一份全文（截断），方便按实际文案调规则
         String flat = text.replace('\n', '|');
@@ -226,6 +227,22 @@ public class BalbarA11y extends AccessibilityService {
         int out = fb == null ? -1 : fb;
         log("slot(" + pkg + ") fallback=" + out);
         return out;
+    }
+
+    /** 读到非联通运营商数据后，稍等再强制关闭该营业厅 App（自动读→关）。 */
+    private void closeApp(final String pkg) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(1500);
+                    Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + pkg})
+                            .waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+                    log("auto-close " + pkg);
+                } catch (Throwable t) {
+                }
+            }
+        }, "balbar-a11y-close").start();
     }
 
     private void push() {
