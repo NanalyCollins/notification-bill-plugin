@@ -76,6 +76,7 @@ final class CarrierAuto {
             if (p.equals(UNICOM) || !installed(ctx, p)) continue;
             boolean wasRunning = running(p);
             long before = StatsStore.raw(ctx).length();
+            String[] rot = Rot.snapshot();   // 拉起营业厅会解掉旋转锁，先记下
             launch(p);
             for (int i = 0; i < 18; i++) {   // 最多约 9s
                 try {
@@ -86,7 +87,8 @@ final class CarrierAuto {
             }
             boolean ok = StatsStore.raw(ctx).length() > before;
             Log.i(TAG, "read " + p + " ok=" + ok + " wasRunning=" + wasRunning);
-            kill(p);   // 读取完成后一律关闭该运营商 App
+            kill(p);          // 读取完成后一律关闭该运营商 App
+            Rot.restore(rot); // 关闭后还原旋转锁定
         }
 
         try {
