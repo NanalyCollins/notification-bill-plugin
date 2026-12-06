@@ -479,7 +479,7 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
         }
     }
 
-    Group(title = "趋势（剩余流量）", footer = "每条竖线为一次记录，向下表示消耗") {
+    Group(title = "趋势（剩余流量）", footer = "每个点为一次记录；按各自量程缩放，向下表示消耗") {
         FlowChart(inRange, dark, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp))
     }
 
@@ -505,61 +505,70 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
 @Composable
 private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier) {
     val colors = CouiTheme.colorScheme
-    val c1 = colors.accent
-    val c2 = Color(0xFF34C759)
+    val palette = listOf(colors.accent, Color(0xFF34C759), Color(0xFFFF9F0A), Color(0xFFBF5AF2))
     val carriers = snaps.map { it.c }.distinct()
-    val values = snaps.filter { it.r >= 0 }.map { it.r }
-    Box(modifier.height(170.dp)) {
-        if (values.size < 2) {
+    val valid = snaps.filter { it.r >= 0 }
+    Box(modifier.height(180.dp)) {
+        if (valid.size < 2 || carriers.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 T("记录不足，无法绘制趋势", CouiTextKind.ItemSummary, colors.onSurfaceVariant)
             }
             return@Box
         }
-        val minV = values.min()
-        val maxV = values.max()
-        val spanV = (maxV - minV).coerceAtLeast(0.5)
-        val ts = snaps.map { it.t }
+        val ts = valid.map { it.t }
         val minT = ts.min()
         val maxT = ts.max().coerceAtLeast(minT + 1)
         Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(colors.container)) {
-            val padL = 8f
-            val padR = size.width - 8f
-            val padT = 10f
-            val padB = size.height - 10f
-            // 基线
-            drawLine(
-                color = colors.outlineVariant,
-                start = androidx.compose.ui.geometry.Offset(padL, padB),
-                end = androidx.compose.ui.geometry.Offset(padR, padB),
-                strokeWidth = 1f,
-            )
+            val padL = 12f
+            val padR = size.width - 12f
+            val padT = 16f
+            val padB = size.height - 12f
+            for (g in 0..3) {
+                val gy = padT + (padB - padT) * g / 3f
+                drawLine(
+                    color = colors.outlineVariant.copy(alpha = 0.45f),
+                    start = androidx.compose.ui.geometry.Offset(padL, gy),
+                    end = androidx.compose.ui.geometry.Offset(padR, gy),
+                    strokeWidth = 1f,
+                )
+            }
             carriers.forEachIndexed { ci, c ->
-                val pts = snaps.filter { it.c == c && it.r >= 0 }
-                if (pts.size < 2) return@forEachIndexed
-                val path = Path()
-                var first = true
-                for (p in pts) {
-                    val x = padL + (padR - padL) * ((p.t - minT).toFloat() / (maxT - minT).toFloat())
-                    val y = padB - (padB - padT) * ((p.r - minV).toFloat() / spanV.toFloat())
-                    if (first) {
-                        path.moveTo(x, y); first = false
-                    } else path.lineTo(x, y)
+                val pts = valid.filter { it.c == c }.sortedBy { it.t }
+                if (pts.isEmpty()) return@forEachIndexed
+                val vmin = pts.minOf { it.r }
+                val vmax = pts.maxOf { it.r }
+                val flat = (vmax - vmin) < 0.2
+                val span = (vmax - vmin).coerceAtLeast(0.2)
+                val color = palette[ci % palette.size]
+                fun px(t: Long) = padL + (padR - padL) * ((t - minT).toFloat() / (maxT - minT).toFloat())
+                fun py(v: Double) = if (flat) (padT + padB) / 2f else padB - (padB - padT) * ((v - vmin).toFloat() / span.toFloat())
+                if (pts.size >= 2) {
+                    val path = Path()
+                    var first = true
+                    for (p in pts) {
+                        val x = px(p.t)
+                        val y = py(p.r)
+                        if (first) {
+                            path.moveTo(x, y); first = false
+                        } else path.lineTo(x, y)
+                    }
+                    drawPath(path, color = color, style = Stroke(width = 3f))
                 }
-                drawPath(path, color = if (ci == 0) c1 else c2, style = Stroke(width = 3f))
+                for (p in pts) {
+                    drawCircle(color, radius = 3.5f, center = androidx.compose.ui.geometry.Offset(px(p.t), py(p.r)))
+                }
             }
         }
-        Row(Modifier.align(Alignment.TopStart).padding(6.dp)) {
+        Row(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 8.dp)) {
             carriers.forEachIndexed { ci, c ->
-                Box(Modifier.padding(end = 10.dp).size(8.dp).clip(CircleShape).background(if (ci == 0) c1 else c2))
+                Box(Modifier.padding(end = 4.dp).size(8.dp).clip(CircleShape).background(palette[ci % palette.size]))
                 Spacer(Modifier.width(4.dp))
                 T(c, CouiTextKind.ItemValue, colors.onSurfaceVariant)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
             }
         }
     }
 }
-
 // ---------------------------------------------------------------- 设置
 
 @Composable
