@@ -101,6 +101,9 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.getBooleanExtra("read_cookie", false)) {
             window.decorView.postDelayed({ Ui.readCookieNow(this) }, 500)
         }
+        if (intent != null && intent.getBooleanExtra("check_update", false)) {
+            window.decorView.postDelayed({ Updater.check(this) }, 500)
+        }
         setContent { CouiTheme { App() } }
     }
 }
