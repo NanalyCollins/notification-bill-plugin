@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">通知栏话费插件</string>
+    <string name="a11y_desc">读取中国联通 / 中国广电营业厅首页里显示的话费余额与剩余流量，用于在通知面板显示。只读取这两个应用的界面文字，不会上传任何数据。</string>
+</resources>

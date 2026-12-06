@@ -1,0 +1,128 @@
+package io.github.mangi.balbar;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * 流量/话费历史快照（App 进程私有）。每次拉取或手动刷新时记一条，
+ * 供设置界面「流量统计」画趋势与区间用量。仅本机保存，不上传。
+ */
+final class StatsStore {
+
+    static final String P = "balbar_stats";
+    static final String K = "history";
+    static final int MAX = 800;
+
+    private StatsStore() {
+    }
+
+    static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(P, Context.MODE_PRIVATE);
+    }
+
+    /** 从「201.15GB」「12.49 元」这类字符串里抽数字，失败返回 -1。 */
+    static double num(String s) {
+        if (s == null) return -1;
+        StringBuilder sb = new StringBuilder();
+        boolean dot = false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                sb.append(ch);
+            } else if ((ch == '.' || ch == '．') && !dot) {
+                sb.append('.');
+                dot = true;
+            } else if (sb.length() > 0) {
+                break;
+            }
+        }
+        if (sb.length() == 0) return -1;
+        try {
+            return Double.parseDouble(sb.toString());
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    static double round(double v) {
+        return Math.round(v * 100.0) / 100.0;
+    }
+
+    static synchronized void add(Context c, String carrier, double remain, double fee) {
+        if (carrier == null) return;
+        if (remain < 0 && fee < 0) return;
+        try {
+            Log.i("BalBarStats", "add " + carrier + " r=" + remain + " f=" + fee);
+            JSONArray a = new JSONArray(sp(c).getString(K, "[]"));
+            long now = System.currentTimeMillis();
+            JSONObject o = new JSONObject();
+            o.put("t", now);
+            o.put("c", carrier);
+            if (remain >= 0) o.put("r", round(remain));
+            if (fee >= 0) o.put("f", round(fee));
+            if (a.length() > 0) {
+                JSONObject last = a.getJSONObject(a.length() - 1);
+                if (carrier.equals(last.optString("c")) && now - last.optLong("t") < 60000L) {
+                    a.put(a.length() - 1, o);
+                    sp(c).edit().putString(K, a.toString()).apply();
+                    return;
+                }
+            }
+            a.put(o);
+            while (a.length() > MAX) a.remove(0);
+            sp(c).edit().putString(K, a.toString()).apply();
+        } catch (Throwable t) {
+        }
+    }
+
+    /** 运营商名归一化成短名（中国联通→联通、中国广电→广电…），保证同一张卡只有一条序列。 */
+    static String shortName(String name) {
+        if (name == null) return "";
+        if (name.contains("联通")) return "联通";
+        if (name.contains("广电")) return "广电";
+        if (name.contains("移动")) return "移动";
+        if (name.contains("电信")) return "电信";
+        return name;
+    }
+
+    /** 直接按「运营商 + 原始字符串」记一条（无障碍解析到就调用，自动识别运营商）。 */
+    static void record(Context c, String carrier, String remainStr, String feeStr) {
+        String nm = shortName(carrier);
+        if (nm.isEmpty()) return;
+        add(c, nm, num(remainStr), num(feeStr));
+    }
+
+    /** 读 prefs 当前的余额/流量，各记一条快照。 */
+    static void recordFromPrefs(Context c) {
+        try {
+            SharedPreferences sp = c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+            String car1 = sp.getString(Common.KEY_CARRIER1, "");
+            String car2 = sp.getString(Common.KEY_CARRIER2, "");
+            String r1 = sp.getString(Common.KEY_REMAIN1, "");
+            String b1 = sp.getString(Common.KEY_BALANCE1, "");
+            String r2 = sp.getString(Common.KEY_REMAIN2, "");
+            String b2 = sp.getString(Common.KEY_BALANCE2, "");
+            if (car1 == null || car1.isEmpty()) car1 = "卡1";
+            if (car2 == null || car2.isEmpty()) car2 = "卡2";
+            Log.i("BalBarStats", "snapshot c1=" + car1 + " r1=" + r1 + " b1=" + b1
+                    + " c2=" + car2 + " r2=" + r2 + " b2=" + b2);
+            double rr1 = num(r1), ff1 = num(b1);
+            double rr2 = num(r2), ff2 = num(b2);
+            if (rr1 >= 0 || ff1 >= 0) add(c, shortName(car1), rr1, ff1);
+            if (rr2 >= 0 || ff2 >= 0) add(c, shortName(car2), rr2, ff2);
+            try {
+                Notify.check(c);
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable t) {
+        }
+    }
+
+    static String raw(Context c) {
+        return sp(c).getString(K, "[]");
+    }
+}

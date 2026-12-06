@@ -1,0 +1,453 @@
+package io.github.mangi.balbar;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+
+/**
+ * SystemUI 侧：改写通知面板里「手机管家流量信息」两行的文字。
+ *
+ * 依据本机 SystemUI（16 / SDK36）：
+ *   com.vivo.systemui.statusbar.network.VivoFlowDisplayView（flow1 / flow2 两行）
+ *   文本经 com.vivo.systemui.statusbar.phone.VivoStatusBarEx.setSimcardFlow(str1, str2) 下发。
+ *
+ * 改写规则（每张卡一行）：
+ *   本月剩余 = 手机管家套餐总量(plan) − 原文本里的「本月已用」
+ *   显示为「本月剩余：X ｜ 话费 12.34元」，话费只挂在第一个显示的卡上。
+ *   哪张卡显示 / 套餐总量多少，跟随手机管家「流量套餐」设置（monthlimitopen == 1）。
+ *
+ * 状态栏不注入任何内容。
+ */
+final class Bar {
+
+    /** 中文/英文的「本月已用」。 */
+    private static final Pattern USED = Pattern.compile(
+            "本月已用[：:]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(TB|GB|MB|KB|B)?");
+    private static final Pattern USED_EN = Pattern.compile(
+            "Used this month[:：]\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(TB|GB|MB|KB|B)",
+            Pattern.CASE_INSENSITIVE);
+    /** 原文开头的运营商名（联通 / 广电 / China Unicom …）。 */
+    private static final Pattern CARRIER = Pattern.compile(
+            "(.+?)(?:今日已用|本月已用|Used today|Used this month)",
+            Pattern.CASE_INSENSITIVE);
+
+    private static ClassLoader sCl;
+    private static Context sApp;
+    private static boolean sReceiverRegistered;
+
+    private static volatile String sBalance = "";
+    private static volatile String sBalance1 = "";
+    private static volatile String sBalance2 = "";
+    private static volatile String sRemain = "";
+    private static volatile String sRemain1 = "";
+    private static volatile String sRemain2 = "";
+    private static volatile String sPrefix = Common.DEFAULT_PREFIX;
+    private static volatile String sSuffix = Common.DEFAULT_SUFFIX;
+    private static volatile String sFlowPrefix = Common.DEFAULT_FLOW_PREFIX;
+    private static volatile String sFlowSuffix = Common.DEFAULT_FLOW_SUFFIX;
+    private static volatile boolean sEnabled = true;
+    private static volatile String[] sPlan = {"", ""};
+    private static volatile boolean[] sShow = {true, true};
+    /** vivo 原始下发的两行文本（含「本月已用」），刷新时用它重算。 */
+    private static volatile String[] sOrig = {"", ""};
+
+    private Bar() {
+    }
+
+    static void log(String s) {
+        XposedBridge.log(Common.TAG + s);
+    }
+
+    // ---------------------------------------------------------------- 安装
+
+    static void install(ClassLoader cl) {
+        sCl = cl;
+        hookSetSimcardFlow();
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                ensureContext();
+                try {
+                    if (sApp != null) UnicomApi.schedule(sApp);
+                } catch (Throwable t) {
+                    log("api schedule failed: " + t);
+                }
+            }
+        });
+    }
+
+    private static void hookSetSimcardFlow() {
+        final String[] names = {
+                "com.vivo.systemui.statusbar.phone.VivoStatusBarEx",
+                "com.vivo.systemui.statusbar.network.VivoFlowDisplayView",
+        };
+        for (String name : names) {
+            try {
+                Class<?> cls = Class.forName(name, false, sCl);
+                XposedBridge.hookAllMethods(cls, "setSimcardFlow", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        rewrite(param);
+                    }
+                });
+                log("setSimcardFlow hooked: " + name);
+            } catch (Throwable t) {
+                log("setSimcardFlow hook skipped " + name + ": " + t);
+            }
+        }
+    }
+
+    private static void rewrite(XC_MethodHook.MethodHookParam param) {
+        try {
+            Object[] args = param.args;
+            if (args == null || args.length < 2) return;
+            if (!sEnabled) return;
+            // 仅联网卡模式下，另一张卡传 null：视为不显示（保持空），不要给它挂话费
+            String s0 = args[0] == null ? "" : String.valueOf(args[0]);
+            String s1 = args[1] == null ? "" : String.valueOf(args[1]);
+            // VivoStatusBarEx 会把改写后的文本再传给 VivoFlowDisplayView.setSimcardFlow，
+            // 第二次进来时入参已经是我们的产物，必须原样放行，否则会被二次改写只剩话费。
+            if (isOurs(s0) || isOurs(s1)) {
+                log("rewrite skipped (already rewritten)");
+                return;
+            }
+            rememberOrig(0, s0);
+            rememberOrig(1, s1);
+            String t1 = s0.isEmpty() ? "" : text(0, s0);
+            String t2 = s1.isEmpty() ? "" : text(1, s1);
+            if (t1 == null && t2 == null) return;   // 无数据：保持 vivo 原文
+            args[0] = t1 == null ? "" : t1;
+            args[1] = t2 == null ? "" : t2;
+            log("rewrite -> [" + args[0] + "] [" + args[1] + "]");
+        } catch (Throwable t) {
+            log("rewrite failed: " + t);
+        }
+    }
+
+    /**
+     * 某张卡那一行的文字。返回 null 表示「本次不改写该卡」（只有两卡都不改写时才保持原样）；
+     * 返回 "" 表示隐藏该卡。
+     */
+    private static boolean isOurs(String s) {
+        return s != null && (s.contains(sFlowPrefix) || s.contains(sPrefix));
+    }
+
+    /** 只记住 vivo 原始文本（含「已用」字样），避免把自己的输出当成原文。 */
+    private static void rememberOrig(int slot, String s) {
+        if (s == null || s.isEmpty()) return;
+        if (!s.contains("已用") && !s.toLowerCase().contains("used")) return;
+        sOrig[slot] = s;
+    }
+
+    private static String text(int slot, String original) {
+        if (!sShow[slot]) return "";
+        boolean any = false;
+        StringBuilder sb = new StringBuilder();
+        String carrier = carrierOf(original);
+        String remain = remainOf(slot, original);
+        if (remain != null && !remain.isEmpty()) {
+            if (!carrier.isEmpty()) sb.append(carrier).append(' ');
+            sb.append(sFlowPrefix).append(remain).append(sFlowSuffix);
+            any = true;
+        }
+        String bal = balanceOf(slot);
+        if (!bal.isEmpty()) {
+            if (!any && !carrier.isEmpty()) sb.append(carrier).append(' ');
+            if (any) sb.append(" ｜ ");
+            sb.append(sPrefix).append(bal).append(sSuffix);
+            any = true;
+        }
+        return any ? sb.toString() : "";
+    }
+
+    /** 这张卡的余额：优先用该卡读到/设置的值，否则用共享值。 */
+    private static String balanceOf(int slot) {
+        String slotBal = slot == 0 ? sBalance1 : sBalance2;
+        return slotBal == null || slotBal.isEmpty() ? sBalance : slotBal;
+    }
+
+    /** 从 vivo 原文里取运营商名，取不到就返回空串。 */
+    private static String carrierOf(String original) {
+        if (original == null || original.isEmpty()) return "";
+        Matcher m = CARRIER.matcher(original);
+        if (!m.find()) return "";
+        String c = m.group(1);
+        if (c == null) return "";
+        c = c.replace(' ', ' ').trim();
+        // 只保留运营商名，避免带进奇怪的符号
+        return c.length() > 12 ? c.substring(0, 12).trim() : c;
+    }
+
+    /** 剩余 = 套餐总量 − 原文本「本月已用」；手填的剩余流量优先。 */
+    private static String remainOf(int slot, String original) {
+        String slotRemain = slot == 0 ? sRemain1 : sRemain2;
+        if (!slotRemain.isEmpty()) return slotRemain;
+        if (!sRemain.isEmpty()) return sRemain;
+        String plan = sPlan[slot];
+        if (plan == null || plan.isEmpty()) return null;
+        long planBytes = bytesOf(plan);
+        if (planBytes <= 0) return null;
+        long used = usedBytes(original);
+        if (used < 0) return null;
+        long left = planBytes - used;
+        if (left < 0) left = 0;
+        return formatBytes(left);
+    }
+
+    private static long usedBytes(String original) {
+        if (original == null) return -1;
+        Matcher m = USED.matcher(original);
+        if (!m.find()) {
+            m = USED_EN.matcher(original);
+            if (!m.find()) return -1;
+        }
+        String num = m.group(1);
+        String unit = m.groupCount() >= 2 ? m.group(2) : null;
+        try {
+            return bytesOf(num + (unit == null ? "B" : unit));
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static long bytesOf(String text) {
+        if (text == null) return -1;
+        Matcher m = Pattern.compile("^([0-9]+(?:\\.[0-9]+)?)\\s*(TB|GB|MB|KB|B)?$",
+                Pattern.CASE_INSENSITIVE).matcher(text.trim());
+        if (!m.find()) return -1;
+        double v;
+        try {
+            v = Double.parseDouble(m.group(1));
+        } catch (Throwable t) {
+            return -1;
+        }
+        String u = m.group(2) == null ? "B" : m.group(2).toUpperCase();
+        long base = 1024L;
+        switch (u) {
+            case "TB":
+                return (long) (v * base * base * base * base);
+            case "GB":
+                return (long) (v * base * base * base);
+            case "MB":
+                return (long) (v * base * base);
+            case "KB":
+                return (long) (v * base);
+            default:
+                return (long) v;
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        double gb = bytes / 1024.0 / 1024.0 / 1024.0;
+        if (gb >= 1) return String.format(java.util.Locale.US, "%.2fGB", gb);
+        double mb = bytes / 1024.0 / 1024.0;
+        if (mb >= 1) return String.format(java.util.Locale.US, "%.1fMB", mb);
+        return bytes + "B";
+    }
+
+    // ------------------------------------------------------------ 状态
+
+    static Context ensureContext() {
+        if (sApp != null) return sApp;
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                sApp = (Context) app;
+                load();
+                registerReceiver();
+            }
+        } catch (Throwable t) {
+            log("context unavailable: " + t);
+        }
+        return sApp;
+    }
+
+    private static void load() {
+        try {
+            SharedPreferences sp = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+            sBalance = sp.getString(Common.KEY_BALANCE, "");
+            sBalance1 = sp.getString(Common.KEY_BALANCE1, "");
+            sBalance2 = sp.getString(Common.KEY_BALANCE2, "");
+            sRemain = sp.getString(Common.KEY_REMAIN, "");
+            sRemain1 = sp.getString(Common.KEY_REMAIN1, "");
+            sRemain2 = sp.getString(Common.KEY_REMAIN2, "");
+            sPrefix = sp.getString(Common.KEY_PREFIX, Common.DEFAULT_PREFIX);
+            sSuffix = sp.getString(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX);
+            sFlowPrefix = sp.getString(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX);
+            sFlowSuffix = sp.getString(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX);
+            sEnabled = sp.getBoolean(Common.KEY_ENABLED, true);
+            sPlan = new String[]{sp.getString(Common.KEY_PLAN1, ""),
+                    sp.getString(Common.KEY_PLAN2, "")};
+            sShow = new boolean[]{sp.getBoolean(Common.KEY_SHOW1, true),
+                    sp.getBoolean(Common.KEY_SHOW2, true)};
+            log("state loaded: balance=" + sBalance + " plan=" + sPlan[0] + "/" + sPlan[1]
+                    + " show=" + sShow[0] + "/" + sShow[1] + " enabled=" + sEnabled);
+        } catch (Throwable t) {
+            log("load failed: " + t);
+        }
+    }
+
+    private static void save() {
+        try {
+            SharedPreferences sp = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+            sp.edit()
+                    .putString(Common.KEY_BALANCE, sBalance)
+                    .putString(Common.KEY_BALANCE1, sBalance1)
+                    .putString(Common.KEY_BALANCE2, sBalance2)
+                    .putString(Common.KEY_REMAIN, sRemain)
+                    .putString(Common.KEY_REMAIN1, sRemain1)
+                    .putString(Common.KEY_REMAIN2, sRemain2)
+                    .putString(Common.KEY_PLAN1, sPlan[0])
+                    .putString(Common.KEY_PLAN2, sPlan[1])
+                    .putBoolean(Common.KEY_SHOW1, sShow[0])
+                    .putBoolean(Common.KEY_SHOW2, sShow[1])
+                    .putString(Common.KEY_PREFIX, sPrefix)
+                    .putString(Common.KEY_SUFFIX, sSuffix)
+                    .putString(Common.KEY_FLOW_PREFIX, sFlowPrefix)
+                    .putString(Common.KEY_FLOW_SUFFIX, sFlowSuffix)
+                    .putBoolean(Common.KEY_ENABLED, sEnabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void registerReceiver() {
+        if (sReceiverRegistered || sApp == null) return;
+        try {
+            IntentFilter f = new IntentFilter(Common.ACTION_PUSH);
+            sApp.registerReceiver(new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    apply(intent);
+                }
+            }, f, Context.RECEIVER_EXPORTED);
+            sReceiverRegistered = true;
+            log("push receiver registered");
+        } catch (Throwable t) {
+            log("registerReceiver failed: " + t);
+        }
+    }
+
+    private static void apply(Intent i) {
+        if (i == null) return;
+        try {
+            if (i.hasExtra(Common.EXTRA_BALANCE)) {
+                sBalance = str(i, Common.EXTRA_BALANCE);
+            }
+            if (i.hasExtra(Common.EXTRA_BALANCE1)) {
+                sBalance1 = str(i, Common.EXTRA_BALANCE1);
+            }
+            if (i.hasExtra(Common.EXTRA_BALANCE2)) {
+                sBalance2 = str(i, Common.EXTRA_BALANCE2);
+            }
+            if (i.hasExtra(Common.EXTRA_REMAIN)) {
+                sRemain = str(i, Common.EXTRA_REMAIN);
+            }
+            if (i.hasExtra(Common.EXTRA_REMAIN1)) {
+                sRemain1 = str(i, Common.EXTRA_REMAIN1);
+            }
+            if (i.hasExtra(Common.EXTRA_REMAIN2)) {
+                sRemain2 = str(i, Common.EXTRA_REMAIN2);
+            }
+            String[] plan = sPlan.clone();
+            // 空串不覆盖旧套餐：App 没读到手机管家设置时推送的就是空串，不能把已有套餐清掉
+            if (i.hasExtra(Common.EXTRA_PLAN1) && !str(i, Common.EXTRA_PLAN1).isEmpty()) {
+                plan[0] = str(i, Common.EXTRA_PLAN1);
+            }
+            if (i.hasExtra(Common.EXTRA_PLAN2) && !str(i, Common.EXTRA_PLAN2).isEmpty()) {
+                plan[1] = str(i, Common.EXTRA_PLAN2);
+            }
+            sPlan = plan;
+            boolean[] show = sShow.clone();
+            if (i.hasExtra(Common.EXTRA_SHOW1)) show[0] = i.getBooleanExtra(Common.EXTRA_SHOW1, true);
+            if (i.hasExtra(Common.EXTRA_SHOW2)) show[1] = i.getBooleanExtra(Common.EXTRA_SHOW2, true);
+            sShow = show;
+            if (i.hasExtra(Common.EXTRA_PREFIX)) sPrefix = str(i, Common.EXTRA_PREFIX);
+            if (i.hasExtra(Common.EXTRA_SUFFIX)) sSuffix = str(i, Common.EXTRA_SUFFIX);
+            if (i.hasExtra(Common.EXTRA_FLOW_PREFIX)) sFlowPrefix = str(i, Common.EXTRA_FLOW_PREFIX);
+            if (i.hasExtra(Common.EXTRA_FLOW_SUFFIX)) sFlowSuffix = str(i, Common.EXTRA_FLOW_SUFFIX);
+            if (i.hasExtra(Common.EXTRA_ENABLED)) {
+                sEnabled = i.getBooleanExtra(Common.EXTRA_ENABLED, true);
+            }
+            // 内部测试钩子：用给定原文刷新一遍，验证完整链路
+            if (i.getBooleanExtra("setorig", false)) {
+                sOrig = new String[]{str(i, "orig1"), str(i, "orig2")};
+            }
+            if (i.hasExtra("orig1") || i.hasExtra("orig2")) {
+                log("selftest [" + text(0, str(i, "orig1")) + "] ["
+                        + text(1, str(i, "orig2")) + "]");
+            }
+            if (i.hasExtra(Common.EXTRA_API_COOKIE) && sApp != null) {
+                String ck = str(i, Common.EXTRA_API_COOKIE);
+                boolean on = i.getBooleanExtra(Common.EXTRA_API_ON, true);
+                String aid = str(i, Common.EXTRA_API_APPID);
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(Common.KEY_API_COOKIE, ck)
+                        .putBoolean(Common.KEY_API_ON, on)
+                        .putString(Common.KEY_API_APPID, aid)
+                        .apply();
+                log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
+                UnicomApi.syncAsync(sApp, false);
+            }
+            if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
+                int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+                if (m < 1) m = 1;
+                if (m > 1440) m = 1440;
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putInt(Common.KEY_API_INTERVAL, m).apply();
+                log("api interval = " + m + " min");
+                UnicomApi.restart(sApp);
+            }
+            save();
+            log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]
+                    + " show=" + sShow[0] + "/" + sShow[1]);
+            refreshFlow();
+        } catch (Throwable t) {
+            log("apply failed: " + t);
+        }
+    }
+
+    private static String str(Intent i, String key) {
+        String v = i.getStringExtra(key);
+        return v == null ? "" : v.trim();
+    }
+
+    /** 反射调一次 VivoStatusBarEx.setSimcardFlow（参数会被改写），让面板当场刷新。 */
+    private static void refreshFlow() {
+        try {
+            Class<?> depCls = Class.forName("com.android.systemui.Dependency", false, sCl);
+            Object dep = depCls.getField("sDependency").get(null);
+            if (dep == null) return;
+            Class<?> barExCls = Class.forName(
+                    "com.vivo.systemui.statusbar.phone.VivoStatusBarEx", false, sCl);
+            Object ex = null;
+            for (java.lang.reflect.Method m : dep.getClass().getMethods()) {
+                if ("getDependencyInner".equals(m.getName()) && m.getParameterCount() == 1) {
+                    m.setAccessible(true);
+                    ex = m.invoke(dep, barExCls);
+                    break;
+                }
+            }
+            if (ex == null) return;
+            if (sOrig[0].isEmpty() && sOrig[1].isEmpty()) return;   // 还没拿到过原文，等 vivo 自己刷新
+            java.lang.reflect.Method set = barExCls.getMethod(
+                    "setSimcardFlow", String.class, String.class);
+            set.setAccessible(true);
+            set.invoke(ex, sOrig[0], sOrig[1]);
+            log("flow refreshed");
+        } catch (Throwable t) {
+            log("refreshFlow failed: " + t);
+        }
+    }
+}

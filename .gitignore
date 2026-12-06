@@ -11,3 +11,11 @@ out3/
 # 内部排查记录（含接口侦查与凭据细节）
 记录/
 tools/抓cookie.sh
+
+# COUI 界面工程（Gradle）构建产物/机器相关文件不入库
+coui-ui/app/build/
+coui-ui/build/
+coui-ui/.gradle/
+coui-ui/local.properties
+coui-ui/aapt2
+coui-ui/app/src/main/java/io/github/mangi/balbar/*.class

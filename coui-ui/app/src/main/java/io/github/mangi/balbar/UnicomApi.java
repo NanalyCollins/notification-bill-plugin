@@ -1,0 +1,241 @@
+package io.github.mangi.balbar;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * 模块 App 侧（不依赖 Xposed 注入）：用保存的联通登录 Cookie 直接请求
+ * queryUserInfoSeven，解析话费/流量，走 PUSH 广播交给 SystemUI 的 balbar 面板。
+ *
+ * prefs 键：api_on(boolean) / api_cookie / api_appid / api_last / api_msg
+ */
+final class UnicomApi {
+
+    static final String TAG = "BalBarApi";
+    static final String K_ON = "api_on";
+    static final String K_COOKIE = "api_cookie";
+    static final String K_APPID = "api_appid";
+    static final String K_LAST = "api_last";
+    static final String K_MSG = "api_msg";
+    private static final String API =
+            "https://m.client.10010.com/mobileserviceimportant/home/queryUserInfoSeven";
+    private static final long PERIOD_MS = 30 * 60 * 1000L;
+
+    private static Handler sHandler;
+    private static boolean sRunning;
+
+    private UnicomApi() {
+    }
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** 前台服务里调用：立即拉一次，然后按 prefs 里的间隔（分钟）周期拉取。 */
+    static void schedule(final Context ctx) {
+        if (sRunning) return;
+        sRunning = true;
+        if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
+        sHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                syncAsync(ctx, false);
+                sHandler.postDelayed(this, intervalMs(ctx));
+            }
+        }, 6000);
+    }
+
+    /** 间隔改变后重新排程。 */
+    static void restart(final Context ctx) {
+        try {
+            if (sHandler != null) sHandler.removeCallbacksAndMessages(null);
+        } catch (Throwable ignored) {
+        }
+        sRunning = false;
+        schedule(ctx);
+    }
+
+    /** 自动刷新间隔（分钟），从 prefs 读，限制 1..1440。 */
+    static long intervalMs(Context ctx) {
+        int m = Common.DEFAULT_API_INTERVAL;
+        try {
+            m = prefs(ctx).getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
+        } catch (Throwable ignored) {
+        }
+        if (m < 1) m = 1;
+        if (m > 1440) m = 1440;
+        return m * 60L * 1000L;
+    }
+
+    static void syncAsync(final Context ctx, final boolean toastMsg) {
+        final Context app = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sync(app);
+                } catch (Throwable t) {
+                    setMsg(app, "接口失败：" + t);
+                    Log.w(TAG, "sync failed", t);
+                }
+            }
+        }, "balbar-api").start();
+    }
+
+    /** 同步拉取。成功返回 true。 */
+    static boolean sync(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        if (!sp.getBoolean(K_ON, false)) {
+            Log.i(TAG, "api off");
+            return false;
+        }
+        String cookie = sp.getString(K_COOKIE, "");
+        if (cookie == null || cookie.isEmpty()) {
+            setMsg(ctx, "未配置 Cookie");
+            return false;
+        }
+        String appId = sp.getString(K_APPID, "");
+        if (appId == null || appId.isEmpty()) {
+            appId = match(cookie, "d_deviceCode=([0-9a-fA-F]+)");
+        }
+        if (appId == null || appId.isEmpty()) appId = "9a6095d7a0c1431aa968c9443e17d71b";
+
+        try {
+            String body = "{\"appId\":\"" + appId + "\",\"appVersion\":\"android@13.0201\"}";
+            HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Origin", "https://img.client.10010.com");
+            c.setRequestProperty("Referer", "https://img.client.10010.com/");
+            c.setRequestProperty("X-Requested-With", "com.sinovatech.unicom.ui");
+            c.setRequestProperty("Accept", "application/json, text/plain, */*");
+            c.setRequestProperty("Cookie", cookie);
+            c.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Version/4.0 Chrome/140.0.7339.25 Mobile Safari/537.36; "
+                    + "unicom{version:android@13.0201,desmobile:0}");
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            String enc = c.getContentEncoding();
+            if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
+                in = new GZIPInputStream(in);
+            }
+            String resp = readAll(in);
+            if (resp == null) {
+                setMsg(ctx, "HTTP " + code + " 空响应");
+                return false;
+            }
+            String fee = item(resp, "fee", "number");
+            String flowNum = item(resp, "flow", "number");
+            String flowUnit = item(resp, "flow", "unit");
+            String flow = flowNum == null ? null : flowNum + (flowUnit == null ? "" : flowUnit);
+            if (fee == null && flow == null) {
+                String head = resp.length() > 160 ? resp.substring(0, 160) : resp;
+                setMsg(ctx, "HTTP " + code + " 未解析到数据：" + head);
+                Log.w(TAG, "parsed nothing: " + head);
+                return false;
+            }
+            push(ctx, fee, flow);
+            try {
+                StatsStore.add(ctx, "联通", StatsStore.num(flow), StatsStore.num(fee));
+            } catch (Throwable ignored) {
+            }
+            try {
+                android.content.SharedPreferences.Editor ed = sp.edit();
+                if (flow != null) ed.putString(Common.KEY_REMAIN1, flow);
+                if (fee != null) ed.putString(Common.KEY_BALANCE1, fee);
+                ed.apply();
+                if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
+                    sp.edit().putString(Common.KEY_CARRIER1, "中国联通").apply();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                Notify.check(ctx);
+            } catch (Throwable ignored) {
+            }
+            sp.edit().putString(K_LAST, String.valueOf(System.currentTimeMillis()))
+                    .putString(K_MSG, "话费 " + fee + " ｜ 流量 " + flow)
+                    .apply();
+            Log.i(TAG, "sync ok fee=" + fee + " flow=" + flow + " http=" + code);
+            return true;
+        } catch (Throwable t) {
+            setMsg(ctx, "接口异常：" + t);
+            Log.w(TAG, "sync exception", t);
+            return false;
+        }
+    }
+
+    private static void push(Context ctx, String balance, String remain) {
+        try {
+            Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+            if (balance != null) i.putExtra(Common.EXTRA_BALANCE1, balance);
+            if (remain != null) i.putExtra(Common.EXTRA_REMAIN1, remain);
+            ctx.sendBroadcast(i);
+            Log.i(TAG, "pushed balance=" + balance + " remain=" + remain);
+        } catch (Throwable t) {
+            Log.w(TAG, "push failed", t);
+        }
+    }
+
+    private static void setMsg(Context ctx, String msg) {
+        try {
+            prefs(ctx).edit().putString(K_MSG, msg).apply();
+        } catch (Throwable ignored) {
+        }
+        Log.w(TAG, msg);
+    }
+
+    private static String segment(String json, String type) {
+        int i = json.indexOf("\"type\":\"" + type + "\"");
+        if (i < 0) return null;
+        int end = json.indexOf("\"type\":\"", i + 8);
+        return end > 0 ? json.substring(i, end) : json.substring(i);
+    }
+
+    private static String item(String json, String type, String field) {
+        String seg = segment(json, type);
+        if (seg == null) return null;
+        return match(seg, "\"" + field + "\":\"([^\"]+)\"");
+    }
+
+    private static String match(String s, String re) {
+        Matcher m = Pattern.compile(re).matcher(s);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String readAll(InputStream in) {
+        if (in == null) return null;
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try { in.close(); } catch (Throwable ignored) { }
+        }
+    }
+}

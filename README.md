@@ -79,3 +79,9 @@ tools/抓cookie.sh / update-cookie.md   MITM 抓 Cookie 的备用流程
 ## 作者
 
 - 柯林斯家族一代目（[@NanalyCollins](https://github.com/NanalyCollins)）
+
+## UI 与 COUI-Kit
+自 v1.2.0 起设置/统计界面改用 **COUI-Kit（ColorOS「凝光」Compose 组件库 io.github.itoseo:coui:0.0.1-alpha12）** 构建，源码在 **`coui-ui/`**（Gradle 工程）；旧的原生 View 版仍在 `src/`（历史保留）。
+- 调用的全部 COUI 组件/接口清单见 **[COUI-KIT-USAGE.md](COUI-KIT-USAGE.md)**。
+- 构建：`coui-ui/build_coui.sh`（本机 arm64：aapt2 走 qemu 包装，见文档）。
+- 依赖签名密钥 `keystore.jks` 不入库，构建前需自备。
