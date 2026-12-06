@@ -71,10 +71,6 @@ final class CarrierAuto {
             }
         }
 
-        // 需要读其它运营商时，先用 root 确保无障碍已开启
-        if (!others.isEmpty()) {
-            try { A11yKeeper.ensure(ctx); Thread.sleep(1200); } catch (Throwable t) {}
-        }
         // 其它运营商：拉起 → 等无障碍读出 → 关闭
         for (String p : others) {
             if (p.equals(UNICOM) || !installed(ctx, p)) continue;

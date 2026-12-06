@@ -22,11 +22,13 @@ final class A11yKeeper {
         try {
             String script =
                     "C=$(settings get secure enabled_accessibility_services);"
+                            + "E=$(settings get secure accessibility_enabled);"
                             + "case \"$C\" in *" + COMP + "*) ;; *)"
                             + " if [ -z \"$C\" ]; then settings put secure enabled_accessibility_services \"" + COMP + "\";"
                             + " else settings put secure enabled_accessibility_services \"$C:" + COMP + "\"; fi ;;"
                             + " esac;"
-                            + "settings put secure accessibility_enabled 1";
+                            + "[ \"$E\" = \"1\" ] || settings put secure accessibility_enabled 1;"
+                            + "echo DONE";
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", script});
             try {
                 p.waitFor(6, TimeUnit.SECONDS);
