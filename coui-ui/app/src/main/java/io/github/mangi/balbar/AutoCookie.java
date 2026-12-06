@@ -17,6 +17,7 @@ import java.io.InputStreamReader;
  * App 侧：用 root 从联通 App 的 WebView Cookies 库读出登录态，写入 prefs 并触发 SystemUI 同步。
  *
  * v1.3.0：读取成功后，如果是本流程自动拉起的联通 App，读到就自动关闭联通 App。
+ * v1.8.0：拉起联通前记录旋转锁状态，读完自动还原。
  */
 final class AutoCookie {
 
@@ -86,8 +87,10 @@ final class AutoCookie {
         }
 
         boolean launchedByUs = false;
+        String[] rot = null;
         boolean ok = copyCookie(out);
         if (!ok && launchIfNeeded) {
+            rot = Rot.snapshot();   // 拉起联通会解掉旋转锁，先记下
             launchUnicom();
             launchedByUs = true;
             for (int i = 0; i < 7 && !ok; i++) {
@@ -98,6 +101,7 @@ final class AutoCookie {
                 ok = copyCookie(out);
             }
         }
+        try {
         if (!ok || !out.exists() || out.length() == 0) {
             Log.w(TAG, "cookie db read fail running=" + isRunning());
             if (launchIfNeeded) killUnicom();
@@ -142,6 +146,9 @@ final class AutoCookie {
             Log.w(TAG, "refresh fail", t);
             if (launchIfNeeded) killUnicom();
             return false;
+        }
+        } finally {
+            Rot.restore(rot);
         }
     }
 
