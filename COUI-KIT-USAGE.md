@@ -10,8 +10,8 @@
 ## 依赖（`coui-ui/app/build.gradle.kts`）
 
 ```kotlin
-implementation("io.github.itoseo:coui:17.0.0")
-implementation("io.github.itoseo:coui-icons:17.0.0")
+implementation("com.github.itoseo.coui-kit:coui:17.0.1-alpha1")
+implementation("com.github.itoseo.coui-kit:coui-icons:17.0.1-alpha1")
 // 配套：Compose BOM 2026.09.00 / activity-compose 1.13.0
 // compileSdk 37 / minSdk 34（COUI 的 NavigationBar 至少需 34）
 ```
