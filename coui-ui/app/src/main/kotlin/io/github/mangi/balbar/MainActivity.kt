@@ -365,7 +365,8 @@ private fun App() {
                 dark = dark,
             )
         },
-        floatingActionButton = {
+        bottomBar = {
+            Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             NavigationBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 renderer = renderer,
@@ -384,6 +385,7 @@ private fun App() {
                 dark = dark,
                 onSelection = { tab = it; scope.launch { scroll.animateScrollTo(0) } },
             )
+            }
         },
     ) { inner ->
         val padding: PaddingValues = header.contentPadding(inner, LocalDensity.current)
@@ -392,7 +394,7 @@ private fun App() {
                 .fillMaxSize()
                 .verticalScroll(scroll)
                 .padding(padding)
-                .padding(bottom = 180.dp)
+                .padding(bottom = 16.dp)
         ) {
             when (tab) {
                 0 -> OverviewTab(state = state, snaps = snaps, onRefresh = { doRefresh() })
