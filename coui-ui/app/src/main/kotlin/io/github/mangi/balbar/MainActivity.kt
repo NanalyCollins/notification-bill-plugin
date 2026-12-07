@@ -251,8 +251,16 @@ private fun App() {
     val startManual = (LocalContext.current as? android.app.Activity)?.intent?.getBooleanExtra("show_manual", false) ?: false
     var showManual by rememberSaveable { mutableStateOf(startManual) }
 
-    val state = remember(ver) { readState(ctx) }
-    val snaps = remember(ver) { readSnaps(ctx) }
+    var dataVer by remember { mutableIntStateOf(0) }
+    val state = remember(ver, dataVer) { readState(ctx) }
+    val snaps = remember(ver, dataVer) { readSnaps(ctx) }
+    // 概览/统计自动跟随：每 4s 重读 prefs（后台同步写入后自动刷新界面）
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4000)
+            dataVer++
+        }
+    }
 
     // 编辑态（设置页）
     var prefix by remember(ver) { mutableStateOf(state.prefix) }
@@ -732,6 +740,8 @@ private fun SettingsTab(
         }
     }
 
+    WidgetFieldsGroup()
+
     Group(title = "登录态") {
         Item(
             icon = { VIcon(CouiIcons.Filled.ShieldKey) },
@@ -870,5 +880,42 @@ private fun ManualEntryDialog(
         TextField(value = b2, onValueChange = { b2 = it }, title = carrier2 + " · 剩余话费", placeholder = "元")
         Spacer(Modifier.height(8.dp))
         TextField(value = r2, onValueChange = { r2 = it }, title = carrier2 + " · 剩余流量", placeholder = "如 20GB")
+    }
+}
+
+@Composable
+private fun WidgetFieldsGroup() {
+    val ctx = LocalContext.current
+    val dark = CouiTheme.isDark
+    var rev by remember { mutableIntStateOf(0) }
+    val fields = listOf(
+        "fee" to "话费", "remain" to "剩余流量", "used" to "已用流量", "total" to "总量",
+        "pkg" to "套餐", "voice" to "剩余语音", "point" to "积分", "star" to "星级",
+    )
+    val sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+    val enabled = remember(rev) {
+        (sp.getString(Common.KEY_WIDGET_FIELDS, Common.DEFAULT_WIDGET_FIELDS) ?: "")
+            .split(",").filter { it.isNotBlank() }.toSet()
+    }
+    Group(title = "桌面小组件", footer = "长按桌面空白处 → 小组件 → 添加「通知栏话费插件」；此处勾选要显示的信息") {
+        fields.forEachIndexed { i, pair ->
+            if (i > 0) RowDivider()
+            val key = pair.first
+            val label = pair.second
+            Item(
+                icon = { VIcon(CouiIcons.Filled.Grid) },
+                summary = { T(if (enabled.contains(key)) "显示" else "隐藏", CouiTextKind.ItemSummary) },
+                trailing = {
+                    Switch(checked = enabled.contains(key), dark = dark, onCheckedChange = { v ->
+                        val cur = (sp.getString(Common.KEY_WIDGET_FIELDS, Common.DEFAULT_WIDGET_FIELDS) ?: "")
+                            .split(",").filter { it.isNotBlank() }.toMutableSet()
+                        if (v) cur.add(key) else cur.remove(key)
+                        sp.edit().putString(Common.KEY_WIDGET_FIELDS, cur.joinToString(",")).apply()
+                        BalbarWidget.updateAll(ctx)
+                        rev++
+                    })
+                },
+            ) { T(label) }
+        }
     }
 }
