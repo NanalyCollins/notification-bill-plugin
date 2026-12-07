@@ -124,16 +124,21 @@ final class UnicomApi {
         if (appId == null || appId.isEmpty()) appId = "9a6095d7a0c1431aa968c9443e17d71b";
 
         // 把登录态/配置推给 SystemUI：SystemUI 常驻不被冻结，由它在后台独立定时拉联通接口
+        // 注意：只在配置真正变化时推送，否则 SystemUI 每次 sync 成功都会再广播回来 → 自激死循环
         try {
-            Intent cfg = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-            cfg.putExtra(Common.EXTRA_API_COOKIE, cookie);
-            cfg.putExtra(Common.EXTRA_API_ON, true);
-            cfg.putExtra(Common.EXTRA_API_APPID, appId);
             int iv = sp.getInt(Common.KEY_API_INTERVAL1,
                     sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
-            cfg.putExtra(Common.EXTRA_API_INTERVAL, iv);
-            ctx.sendBroadcast(cfg);
-            Log.i(TAG, "pushed api config to SystemUI interval=" + iv + "min");
+            String sig = cookie.hashCode() + "|" + appId + "|" + iv;
+            if (!sig.equals(sp.getString("pushed_sig", ""))) {
+                Intent cfg = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+                cfg.putExtra(Common.EXTRA_API_COOKIE, cookie);
+                cfg.putExtra(Common.EXTRA_API_ON, true);
+                cfg.putExtra(Common.EXTRA_API_APPID, appId);
+                cfg.putExtra(Common.EXTRA_API_INTERVAL, iv);
+                ctx.sendBroadcast(cfg);
+                sp.edit().putString("pushed_sig", sig).apply();
+                Log.i(TAG, "pushed api config to SystemUI interval=" + iv + "min");
+            }
         } catch (Throwable t) {
             Log.w(TAG, "push config failed", t);
         }
