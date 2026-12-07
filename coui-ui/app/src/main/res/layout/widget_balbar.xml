@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_bg"
-    android:padding="14dp">
+    android:padding="16dp">
 
     <TextView
         android:id="@+id/w_title"
@@ -13,34 +13,77 @@
         android:layout_height="wrap_content"
         android:text="联通 · 话费流量"
         android:textColor="#FFFFFFFF"
-        android:textSize="15sp"
+        android:textSize="17sp"
         android:textStyle="bold"
         android:maxLines="1"
-        android:ellipsize="end"
-        android:paddingBottom="4dp" />
+        android:ellipsize="end" />
 
-    <TextView android:id="@+id/w_fee" style="@style/WLine" />
-    <TextView android:id="@+id/w_remain" style="@style/WLine" />
-    <TextView android:id="@+id/w_used" style="@style/WLine" />
-    <TextView android:id="@+id/w_total" style="@style/WLine" />
-    <TextView android:id="@+id/w_pkg" style="@style/WLine" />
-    <TextView android:id="@+id/w_voice" style="@style/WLine" />
-    <TextView android:id="@+id/w_point" style="@style/WLine" />
-    <TextView android:id="@+id/w_star" style="@style/WLine" />
+    <TextView
+        android:id="@+id/w_time"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textColor="#99FFFFFF"
+        android:textSize="11sp"
+        android:paddingTop="2dp"
+        android:paddingBottom="8dp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#2EFFFFFF"
+        android:layout_marginBottom="9dp" />
+
+    <TextView
+        android:id="@+id/w_used"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#FF4DA3FF"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <ProgressBar
+        android:id="@+id/w_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="9dp"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="#FF4DA3FF"
+        android:progressBackgroundTint="#33FFFFFF" />
+
+    <TextView android:id="@+id/w_remain" style="@style/WRow" />
+    <TextView android:id="@+id/w_fee" style="@style/WRow" />
+    <TextView android:id="@+id/w_pkg" style="@style/WRow" />
+
+    <TextView
+        android:id="@+id/w_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#B3FFFFFF"
+        android:textSize="12sp"
+        android:paddingTop="4dp"
+        android:maxLines="2"
+        android:ellipsize="end" />
 
     <TextView
         android:id="@+id/w_title2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="广电 · 话费流量"
         android:textColor="#FFFFFFFF"
         android:textSize="15sp"
         android:textStyle="bold"
+        android:paddingTop="10dp"
+        android:paddingBottom="2dp"
         android:maxLines="1"
-        android:ellipsize="end"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp" />
+        android:ellipsize="end" />
 
-    <TextView android:id="@+id/w_fee2" style="@style/WLine" />
-    <TextView android:id="@+id/w_remain2" style="@style/WLine" />
+    <TextView android:id="@+id/w_fee2" style="@style/WRow" />
+    <TextView android:id="@+id/w_remain2" style="@style/WRow" />
 </LinearLayout>
