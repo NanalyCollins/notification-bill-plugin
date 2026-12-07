@@ -44,9 +44,7 @@ public class KeepAlive extends Service {
             Log.w("BalBarKeep", "startForeground failed: " + t);
         }
         try {
-            UnicomApi.schedule(this);
-            AutoCookie.schedule(this);
-            A11yKeeper.schedule(this);
+            A11yKeeper.schedule(this);   // 统一由无障碍保活定时器驱动周期刷新（联通按卡1、其它按卡2间隔）
             Log.i("BalBarKeep", "api scheduler started");
         } catch (Throwable t) {
             Log.w("BalBarKeep", "api schedule failed: " + t);
