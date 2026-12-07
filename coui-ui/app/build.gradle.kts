@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.collins.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.8.8"
+        versionCode = 45
+        versionName = "1.8.9"
     }
 
     buildFeatures {
@@ -62,7 +62,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    implementation("io.github.itoseo:coui:17.0.0")
-    implementation("io.github.itoseo:coui-icons:17.0.0")
+    implementation("com.github.itoseo.coui-kit:coui:17.0.1-alpha1")
+    implementation("com.github.itoseo.coui-kit:coui-icons:17.0.1-alpha1")
     compileOnly(files("libs/xposed-stub.jar"))
 }
