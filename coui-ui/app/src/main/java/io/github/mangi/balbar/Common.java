@@ -47,6 +47,8 @@ final class Common {
     static final String KEY_ENABLED = "enabled";
     /** 自动刷新总开关（关闭后不再定时拉起运营商/拉接口，仅手动刷新）。 */
     static final String KEY_AUTO_ON = "auto_on";
+    /** 打开 App 时是否自动获取信息（默认开）。 */
+    static final String KEY_AUTO_ON_OPEN = "auto_on_open";
 
     static final String SYSTEMUI = "com.android.systemui";
 
