@@ -1,0 +1,29 @@
+第三方开源许可声明 / Third-Party Notices
+
+本应用（通知栏话费插件，包名 io.github.collins.balbar）使用了以下第三方组件，
+在此保留其版权与许可证声明，并告知获取源码的方式。
+
+1) COUI-Kit（UI 组件库）
+   组件：com.github.itoseo.coui-kit:coui / coui-icons
+   版本：17.0.1-alpha1
+   许可证：Mozilla Public License 2.0 (MPL-2.0)
+   许可证全文：https://www.mozilla.org/MPL/2.0/
+   上游源码：https://github.com/ItosEO/COUI-Kit
+   对应版本源码：https://github.com/ItosEO/COUI-Kit/tree/v17.0.1-alpha1
+   说明：以上游 AAR 未修改依赖方式使用，未修改其源代码。
+
+2) AndroidX / Jetpack Compose
+   许可证：Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+   上游：https://github.com/androidx
+
+3) Xposed API（编译期 stub，compileOnly，不随 APK 分发）
+   许可证：Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+   上游：https://github.com/LSPosed/LSPosed
+
+MPL-2.0 标准声明（Exhibit A）：
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+If a copy of the MPL was not distributed with this file, You can obtain one at
+https://mozilla.org/MPL/2.0/.
+
+MPL-2.0 为文件级 copyleft：本应用对 COUI-Kit 仅作未修改的二进制依赖使用，
+本应用自身源代码不因此被要求以 MPL-2.0 发布。
