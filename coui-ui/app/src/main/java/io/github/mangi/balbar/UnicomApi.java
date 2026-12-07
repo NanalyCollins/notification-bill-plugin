@@ -201,6 +201,10 @@ final class UnicomApi {
                 syncDetail(ctx);   // 顺手拉「余量详情」：已用 / 总量 / 每包百分比
             } catch (Throwable ignored) {
             }
+            try {
+                BalbarWidget.updateAll(ctx);   // 刷新桌面小组件
+            } catch (Throwable ignored) {
+            }
             sp.edit().putString(K_LAST, String.valueOf(System.currentTimeMillis()))
                     .putString(K_MSG, "话费 " + fee + " ｜ 流量 " + flow)
                     .putBoolean(Common.KEY_API_OK, true)
