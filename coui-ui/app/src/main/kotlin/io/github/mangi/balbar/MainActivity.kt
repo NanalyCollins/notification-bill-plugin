@@ -143,8 +143,8 @@ private fun readState(ctx: Context): UiState {
     val sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
     fun g(k: String, d: String) = sp.getString(k, d) ?: d
     return UiState(
-        carrier1 = g(Common.KEY_CARRIER1, "联通").ifEmpty { "联通" },
-        carrier2 = g(Common.KEY_CARRIER2, "广电").ifEmpty { "广电" },
+        carrier1 = g(Common.KEY_CARRIER1, ""),
+        carrier2 = g(Common.KEY_CARRIER2, ""),
         apiMsg = g(Common.KEY_API_MSG, "尚未拉取"),
         apiLast = g(Common.KEY_API_LAST, ""),
         interval1 = sp.getInt(Common.KEY_API_INTERVAL1, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL)).toString(),
@@ -423,6 +423,7 @@ private fun OverviewTab(
     val colors = CouiTheme.colorScheme
     val carriers = snaps.map { it.c }.distinct()
     val detectedCarriers = carriers.ifEmpty { listOf(state.carrier1, state.carrier2).filter { it.isNotBlank() } }
+    val hasUnicom = (detectedCarriers + listOf(state.carrier1, state.carrier2)).any { it.contains("联通") }
     val srcFooter = if (detectedCarriers.isEmpty()) "暂无识别到运营商"
         else "数据来源：" + detectedCarriers.joinToString(" / ") { c ->
             if (c.contains("联通")) "$c 接口" else "$c 无障碍读屏"
@@ -454,7 +455,7 @@ private fun OverviewTab(
         }
     }
 
-    if (state.usedFlow.isNotEmpty() || state.totalFlow.isNotEmpty()) {
+    if (hasUnicom && (state.usedFlow.isNotEmpty() || state.totalFlow.isNotEmpty())) {
         Group(title = "联通流量明细") {
             if (state.pkgName.isNotEmpty()) {
                 Item(icon = { VIcon(CouiIcons.Filled.Grid) },
@@ -495,7 +496,7 @@ private fun OverviewTab(
         state.cloudDisk.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.CloudData, "云盘", it) },
         state.cloudMachine.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "云智手机", it) },
     )
-    if (others.isNotEmpty()) {
+    if (hasUnicom && others.isNotEmpty()) {
         Group(title = "联通其它信息") {
             others.forEachIndexed { i, (icon, label, value) ->
                 if (i > 0) RowDivider()
@@ -508,12 +509,14 @@ private fun OverviewTab(
         }
     }
 
+    if (hasUnicom) {
     Group(title = "联通 Cookie") {
         Item(
             icon = { VIcon(CouiIcons.Filled.ShieldKey) },
             summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
             trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
         ) { T("状态") }
+    }
     }
     Group(title = "操作") {
         Item(icon = { VIcon(CouiIcons.Filled.Radar) }, summary = { T("联通走 Cookie；其它运营商自动拉起读取后关闭", CouiTextKind.ItemSummary) }, onClick = onRefresh) {
@@ -731,9 +734,9 @@ private fun SettingsTab(
             trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
         ) { T("自动刷新") }
         RowDivider()
-        InputItem("卡1 · $carrier1 刷新频率（分钟）", interval1, onInterval1, dark, CouiIcons.Filled.Phone)
+        InputItem("卡1 · ${carrier1.ifBlank { "未知" }} 刷新频率（分钟）", interval1, onInterval1, dark, CouiIcons.Filled.Phone)
         RowDivider()
-        InputItem("卡2 · $carrier2 刷新频率（分钟）", interval2, onInterval2, dark, CouiIcons.Filled.Phone)
+        InputItem("卡2 · ${carrier2.ifBlank { "未知" }} 刷新频率（分钟）", interval2, onInterval2, dark, CouiIcons.Filled.Phone)
         RowDivider()
         Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
             T("保存更新间隔并刷新")
@@ -873,13 +876,13 @@ private fun ManualEntryDialog(
         placement = CouiDialogPlacement.Center,
         title = "手动录入",
     ) {
-        TextField(value = b1, onValueChange = { b1 = it }, title = carrier1 + " · 剩余话费", placeholder = "元")
+        TextField(value = b1, onValueChange = { b1 = it }, title = carrier1.ifBlank { "卡1" } + " · 剩余话费", placeholder = "元")
         Spacer(Modifier.height(8.dp))
-        TextField(value = r1, onValueChange = { r1 = it }, title = carrier1 + " · 剩余流量", placeholder = "如 20GB")
+        TextField(value = r1, onValueChange = { r1 = it }, title = carrier1.ifBlank { "卡1" } + " · 剩余流量", placeholder = "如 20GB")
         Spacer(Modifier.height(14.dp))
-        TextField(value = b2, onValueChange = { b2 = it }, title = carrier2 + " · 剩余话费", placeholder = "元")
+        TextField(value = b2, onValueChange = { b2 = it }, title = carrier2.ifBlank { "卡2" } + " · 剩余话费", placeholder = "元")
         Spacer(Modifier.height(8.dp))
-        TextField(value = r2, onValueChange = { r2 = it }, title = carrier2 + " · 剩余流量", placeholder = "如 20GB")
+        TextField(value = r2, onValueChange = { r2 = it }, title = carrier2.ifBlank { "卡2" } + " · 剩余流量", placeholder = "如 20GB")
     }
 }
 
