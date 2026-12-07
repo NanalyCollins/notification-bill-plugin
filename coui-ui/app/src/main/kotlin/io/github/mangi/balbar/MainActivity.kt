@@ -115,11 +115,16 @@ class MainActivity : ComponentActivity() {
                 val t = fetchLatestTag()
                 val cur = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
                 if (!t.isNullOrEmpty() && cmpVer(t.replace("v", ""), cur) > 0) {
+                    val forced = isForceMarked(t)   // 只有发布者在 release 正文写 FORCE_UPDATE 才强制
                     runOnUiThread {
+                        if (!forced) {
+                            try { Toast.makeText(this, "发现新版本 $t（可在“关于”里检查更新）", Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
+                            return@runOnUiThread
+                        }
                         try {
                             val dlg = AlertDialog.Builder(this)
-                                .setTitle("发现新版本 $t")
-                                .setMessage("当前 $cur 存在已知问题（可能导致异常耗电），请更新后使用。")
+                                .setTitle("请更新（强制）")
+                                .setMessage("发布者要求更新到 $t，请更新后使用。")
                                 .setCancelable(false)
                                 .setPositiveButton("去更新") { _, _ ->
                                     try {
@@ -1033,4 +1038,16 @@ private fun cmpVer(a: String, b: String): Int {
         if (xi != yi) return xi - yi
     }
     return 0
+}
+
+private fun isForceMarked(tag: String): Boolean {
+    var c: HttpURLConnection? = null
+    return try {
+        c = URL("https://github.com/NanalyCollins/notification-bill-plugin/releases/tag/" + tag).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        c.setRequestProperty("User-Agent", "balbar")
+        val txt = c.inputStream.bufferedReader().readText()
+        txt.contains("FORCE_UPDATE")
+    } catch (_: Throwable) { false } finally { try { c?.disconnect() } catch (_: Throwable) {} }
 }
