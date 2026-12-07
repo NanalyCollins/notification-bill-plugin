@@ -126,6 +126,15 @@ data class UiState(
     val enabled: Boolean,
     val autoOn: Boolean,
     val apiOk: Boolean,
+    val usedFlow: String,
+    val totalFlow: String,
+    val flowPct: String,
+    val pkgName: String,
+    val voiceRemain: String,
+    val smsRemain: String,
+    val point: String,
+    val cloudDisk: String,
+    val cloudMachine: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -145,6 +154,15 @@ private fun readState(ctx: Context): UiState {
         enabled = sp.getBoolean(Common.KEY_ENABLED, true),
         autoOn = sp.getBoolean(Common.KEY_AUTO_ON, true),
         apiOk = sp.getBoolean(Common.KEY_API_OK, false),
+        usedFlow = g(Common.KEY_USED_FLOW, ""),
+        totalFlow = g(Common.KEY_TOTAL_FLOW, ""),
+        flowPct = g(Common.KEY_FLOW_PCT, ""),
+        pkgName = g(Common.KEY_PKG_NAME, ""),
+        voiceRemain = g(Common.KEY_VOICE_REMAIN, ""),
+        smsRemain = g(Common.KEY_SMS_REMAIN, ""),
+        point = g(Common.KEY_POINT, ""),
+        cloudDisk = g(Common.KEY_CLOUD_DISK, ""),
+        cloudMachine = g(Common.KEY_CLOUD_MACHINE, ""),
     )
 }
 
@@ -420,6 +438,46 @@ private fun OverviewTab(
                         T(gb(last?.r ?: -1.0) + d, CouiTextKind.ItemValue)
                     },
                 ) { T(c) }
+            }
+        }
+    }
+
+    if (state.usedFlow.isNotEmpty() || state.totalFlow.isNotEmpty()) {
+        Group(title = "联通流量明细") {
+            if (state.pkgName.isNotEmpty()) {
+                Item(icon = { VIcon(CouiIcons.Filled.Grid) },
+                    summary = { T("套餐", CouiTextKind.ItemSummary) }) { T(state.pkgName) }
+                RowDivider()
+            }
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
+                summary = { T("已用流量", CouiTextKind.ItemSummary) },
+                trailing = {
+                    T(state.usedFlow + (if (state.flowPct.isNotEmpty()) " · " + state.flowPct + "%" else ""),
+                        CouiTextKind.ItemValue)
+                }) { T("已用") }
+            RowDivider()
+            Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                summary = { T("总量", CouiTextKind.ItemSummary) },
+                trailing = { T(state.totalFlow, CouiTextKind.ItemValue) }) { T("总量") }
+        }
+    }
+
+    val others = listOfNotNull(
+        state.voiceRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Phone, "剩余语音", it) },
+        state.smsRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "剩余短信", it) },
+        state.point.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "到期积分", it) },
+        state.cloudDisk.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.CloudData, "云盘", it) },
+        state.cloudMachine.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "云智手机", it) },
+    )
+    if (others.isNotEmpty()) {
+        Group(title = "联通其它信息") {
+            others.forEachIndexed { i, (icon, label, value) ->
+                if (i > 0) RowDivider()
+                Item(
+                    icon = { VIcon(icon) },
+                    summary = { T(label, CouiTextKind.ItemSummary) },
+                    trailing = { T(value, CouiTextKind.ItemValue) },
+                ) { T(label) }
             }
         }
     }
