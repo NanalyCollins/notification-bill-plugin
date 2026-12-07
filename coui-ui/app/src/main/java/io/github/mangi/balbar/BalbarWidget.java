@@ -14,7 +14,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * 桌面小组件：显示联通话费/流量等信息，字段可在 App 设置页自定义。
+ * 桌面小组件：显示联通话费/流量等信息，字段/运营商可在 App 设置页自定义。
  * 数据来自本应用 prefs（同进程，可直接读）。
  */
 public class BalbarWidget extends AppWidgetProvider {
@@ -32,7 +32,7 @@ public class BalbarWidget extends AppWidgetProvider {
         if (ACTION_REFRESH.equals(intent.getAction())) updateAll(context);
     }
 
-    /** 供别处（sync 成功后）主动刷新所有小组件。 */
+    /** 供别处（sync / 无障碍读到后）主动刷新所有小组件。 */
     public static void updateAll(Context ctx) {
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
@@ -57,22 +57,39 @@ public class BalbarWidget extends AppWidgetProvider {
         Set<String> on = enabledFields(sp);
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_balbar);
 
-        String carrier = sp.getString(Common.KEY_CARRIER1, "联通");
-        if (carrier == null || carrier.isEmpty()) carrier = "联通";
-        rv.setTextViewText(R.id.w_title, carrier + " · 话费流量");
-
-        setRow(rv, R.id.w_fee, on.contains("fee"), "话费", nz(sp.getString(Common.KEY_BALANCE1, "")) , " 元");
-        setRow(rv, R.id.w_remain, on.contains("remain"), "剩余流量", nz(sp.getString(Common.KEY_REMAIN1, "")), "");
+        // ---- 卡1（联通） ----
+        boolean card1 = sp.getBoolean(Common.KEY_WIDGET_CARD1, true);
+        String c1 = nz(sp.getString(Common.KEY_CARRIER1, "联通"));
+        if (c1.isEmpty()) c1 = "联通";
+        String bal1 = nz(sp.getString(Common.KEY_BALANCE1, ""));
+        String rem1 = nz(sp.getString(Common.KEY_REMAIN1, ""));
+        boolean d1 = card1 && (!bal1.isEmpty() || !rem1.isEmpty());
+        rv.setViewVisibility(R.id.w_title, d1 ? View.VISIBLE : View.GONE);
+        if (d1) rv.setTextViewText(R.id.w_title, c1 + " · 话费流量");
+        setRow(rv, R.id.w_fee, d1 && on.contains("fee"), "话费", bal1, " 元");
+        setRow(rv, R.id.w_remain, d1 && on.contains("remain"), "剩余流量", rem1, "");
         String used = nz(sp.getString(Common.KEY_USED_FLOW, ""));
         String pct = nz(sp.getString(Common.KEY_FLOW_PCT, ""));
-        setRow(rv, R.id.w_used, on.contains("used"), "已用", used.isEmpty() ? "" :
-                used + (pct.isEmpty() ? "" : " (" + pct + "%)"), "");
-        setRow(rv, R.id.w_total, on.contains("total"), "总量", nz(sp.getString(Common.KEY_TOTAL_FLOW, "")), "");
-        setRow(rv, R.id.w_pkg, on.contains("pkg"), "套餐", nz(sp.getString(Common.KEY_PKG_NAME, "")), "");
-        setRow(rv, R.id.w_voice, on.contains("voice"), "语音", nz(sp.getString(Common.KEY_VOICE_REMAIN, "")), "");
-        setRow(rv, R.id.w_point, on.contains("point"), "积分", nz(sp.getString(Common.KEY_POINT, "")), "");
+        setRow(rv, R.id.w_used, d1 && on.contains("used"), "已用",
+                used.isEmpty() ? "" : used + (pct.isEmpty() ? "" : " (" + pct + "%)"), "");
+        setRow(rv, R.id.w_total, d1 && on.contains("total"), "总量", nz(sp.getString(Common.KEY_TOTAL_FLOW, "")), "");
+        setRow(rv, R.id.w_pkg, d1 && on.contains("pkg"), "套餐", nz(sp.getString(Common.KEY_PKG_NAME, "")), "");
+        setRow(rv, R.id.w_voice, d1 && on.contains("voice"), "语音", nz(sp.getString(Common.KEY_VOICE_REMAIN, "")), "");
+        setRow(rv, R.id.w_point, d1 && on.contains("point"), "积分", nz(sp.getString(Common.KEY_POINT, "")), "");
         String star = nz(sp.getString(Common.KEY_STAR, ""));
-        setRow(rv, R.id.w_star, on.contains("star"), "星级", star.isEmpty() ? "" : "V" + star, "");
+        setRow(rv, R.id.w_star, d1 && on.contains("star"), "星级", star.isEmpty() ? "" : "V" + star, "");
+
+        // ---- 卡2（其它运营商，如广电；数据来自无障碍） ----
+        boolean card2 = sp.getBoolean(Common.KEY_WIDGET_CARD2, true);
+        String c2 = nz(sp.getString(Common.KEY_CARRIER2, ""));
+        if (c2.isEmpty()) c2 = "其它运营商";
+        String bal2 = nz(sp.getString(Common.KEY_BALANCE2, ""));
+        String rem2 = nz(sp.getString(Common.KEY_REMAIN2, ""));
+        boolean d2 = card2 && (!bal2.isEmpty() || !rem2.isEmpty());
+        rv.setViewVisibility(R.id.w_title2, d2 ? View.VISIBLE : View.GONE);
+        if (d2) rv.setTextViewText(R.id.w_title2, c2 + " · 话费流量");
+        setRow(rv, R.id.w_fee2, d2, "话费", bal2, " 元");
+        setRow(rv, R.id.w_remain2, d2, "剩余流量", rem2, "");
 
         try {
             Intent open = new Intent(ctx, MainActivity.class);
@@ -95,10 +112,5 @@ public class BalbarWidget extends AppWidgetProvider {
         } else {
             rv.setViewVisibility(id, View.GONE);
         }
-    }
-
-    @Override
-    public void onEnabled(Context context) {
-        super.onEnabled(context);
     }
 }
