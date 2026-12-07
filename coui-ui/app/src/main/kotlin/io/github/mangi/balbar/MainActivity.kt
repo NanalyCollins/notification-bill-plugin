@@ -98,6 +98,10 @@ class MainActivity : ComponentActivity() {
             Ui.testAlert(this)
         }
         Ui.startForeground(this)
+        val openAuto = getSharedPreferences(Common.PREFS, MODE_PRIVATE).getBoolean(Common.KEY_AUTO_ON_OPEN, true)
+        if (openAuto && (intent == null || !intent.getBooleanExtra("read_cookie", false))) {
+            window.decorView.postDelayed({ try { Ui.refreshAll(this) } catch (_: Throwable) {} }, 1200)
+        }
         if (intent != null && intent.getBooleanExtra("read_cookie", false)) {
             window.decorView.postDelayed({ Ui.readCookieNow(this) }, 500)
         }
@@ -125,6 +129,7 @@ data class UiState(
     val fsuffix: String,
     val enabled: Boolean,
     val autoOn: Boolean,
+    val autoOpen: Boolean,
     val apiOk: Boolean,
     val usedFlow: String,
     val totalFlow: String,
@@ -155,6 +160,7 @@ private fun readState(ctx: Context): UiState {
         fsuffix = g(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX),
         enabled = sp.getBoolean(Common.KEY_ENABLED, true),
         autoOn = sp.getBoolean(Common.KEY_AUTO_ON, true),
+        autoOpen = sp.getBoolean(Common.KEY_AUTO_ON_OPEN, true),
         apiOk = sp.getBoolean(Common.KEY_API_OK, false),
         usedFlow = g(Common.KEY_USED_FLOW, ""),
         totalFlow = g(Common.KEY_TOTAL_FLOW, ""),
@@ -392,11 +398,12 @@ private fun App() {
                 0 -> OverviewTab(state = state, snaps = snaps, onRefresh = { doRefresh() })
                 1 -> StatsTab(snaps, range, onRange = { range = it }, dark = dark)
                 else -> SettingsTab(
-                    state.carrier1, state.carrier2, prefix, suffix, fprefix, fsuffix, interval1, interval2, enabled, state.autoOn,
+                    state.carrier1, state.carrier2, prefix, suffix, fprefix, fsuffix, interval1, interval2, enabled, state.autoOn, state.autoOpen,
                     onPrefix = { prefix = it }, onSuffix = { suffix = it },
                     onFprefix = { fprefix = it }, onFsuffix = { fsuffix = it },
                     onInterval1 = { interval1 = it }, onInterval2 = { interval2 = it }, onEnabled = { enabled = it },
                     onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); Ui.reschedule(ctx); ver++ },
+                    onToggleAutoOpen = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON_OPEN, v).apply(); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
                     onOpenA11y = {
@@ -692,10 +699,10 @@ private fun FlowChart(snaps: List<Snap>, dark: Boolean, modifier: Modifier, xMin
 private fun SettingsTab(
     carrier1: String, carrier2: String,
     prefix: String, suffix: String, fprefix: String, fsuffix: String,
-    interval1: String, interval2: String, enabled: Boolean, autoOn: Boolean,
+    interval1: String, interval2: String, enabled: Boolean, autoOn: Boolean, autoOpen: Boolean,
     onPrefix: (String) -> Unit, onSuffix: (String) -> Unit,
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
-    onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit,
+    onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit, onToggleAutoOpen: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
     onReadCookie: () -> Unit, onOpenA11y: () -> Unit,
 ) {
@@ -733,6 +740,12 @@ private fun SettingsTab(
             summary = { T(if (autoOn) "已启用定时刷新" else "已关闭定时刷新", CouiTextKind.ItemSummary) },
             trailing = { Switch(checked = autoOn, onCheckedChange = onToggleAuto, dark = dark) },
         ) { T("自动刷新") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.SquareEyeClosed) },
+            summary = { T(if (autoOpen) "每次打开 App 自动获取" else "打开 App 不自动获取", CouiTextKind.ItemSummary) },
+            trailing = { Switch(checked = autoOpen, onCheckedChange = onToggleAutoOpen, dark = dark) },
+        ) { T("打开 App 时自动获取信息") }
         RowDivider()
         InputItem("卡1 · ${carrier1.ifBlank { "未知" }} 刷新频率（分钟）", interval1, onInterval1, dark, CouiIcons.Filled.Phone)
         RowDivider()
