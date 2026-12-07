@@ -185,6 +185,8 @@ final class UnicomApi {
                 if (point != null) ed.putString(Common.KEY_POINT, point);
                 if (cloud != null) ed.putString(Common.KEY_CLOUD_DISK, cloud + (cloudU == null ? "" : cloudU));
                 if (cm != null) ed.putString(Common.KEY_CLOUD_MACHINE, cm);
+                String star = match(resp, "\"levelNum\"\\s*:\\s*\"?([^\"},]+)");
+                if (star != null) ed.putString(Common.KEY_STAR, star.trim());
                 ed.apply();
                 if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
                     sp.edit().putString(Common.KEY_CARRIER1, "中国联通").apply();
@@ -274,12 +276,59 @@ final class UnicomApi {
                     .putString(Common.KEY_PKG_NAME, pkg == null ? "" : pkg)
                     .putString(Common.KEY_FLOW_DETAIL, "剩余 " + remainS)
                     .putString(Common.KEY_SMS_REMAIN, sms == null ? "" : sms)
+                    .putString(Common.KEY_FLOW_PKGS, flowPkgs(resp))
                     .apply();
             Log.i(TAG, "detail ok used=" + usedS + " total=" + totalS + " remain=" + remainS
                     + " pct=" + pct + "% pkg=" + pkg + " sms=" + sms);
         } catch (Throwable t) {
             Log.w(TAG, "detail fail", t);
         }
+    }
+
+    /** 逐包明细：取 resources[0]（流量）的 details[]，每行「套餐名|已用 xG / 总 yG|p%」。 */
+    private static String flowPkgs(String json) {
+        StringBuilder out = new StringBuilder();
+        try {
+            int res = json.indexOf("\"resources\"");
+            if (res < 0) return "";
+            int d = json.indexOf("\"details\"", res);
+            if (d < 0) return "";
+            int arr = json.indexOf('[', d);
+            if (arr < 0) return "";
+            int i = arr + 1;
+            while (i < json.length()) {
+                char ch = json.charAt(i);
+                if (ch == '{') {
+                    int j = i, depth = 0;
+                    for (; j < json.length(); j++) {
+                        char c2 = json.charAt(j);
+                        if (c2 == '{') depth++;
+                        else if (c2 == '}') { depth--; if (depth == 0) break; }
+                    }
+                    String obj = json.substring(i, j + 1);
+                    String name = match(obj, "\"feePolicyName\"\\s*:\\s*\"([^\"]*)\"");
+                    String use = match(obj, "\"use\"\\s*:\\s*\"?(-?[0-9.]+)");
+                    String tot = match(obj, "\"total\"\\s*:\\s*\"?(-?[0-9.]+)");
+                    String pct = match(obj, "\"usedPercent\"\\s*:\\s*\"?(-?[0-9.]+)");
+                    if (name != null && tot != null && tot.length() > 0) {
+                        double u = use == null ? 0 : Double.parseDouble(use);
+                        double t = Double.parseDouble(tot);
+                        if (out.length() > 0) out.append('\n');
+                        out.append(name).append('|')
+                                .append(String.format(Locale.US, "已用 %.2fG / 总 %.2fG", u / 1024, t / 1024)).append('|')
+                                .append(pct == null ? "" : pct + "%");
+                    }
+                    i = j + 1;
+                } else if (ch == ']') {
+                    break;
+                } else {
+                    i++;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "flowPkgs fail", t);
+        }
+        return out.toString();
     }
 
     private static void push(Context ctx, String balance, String remain) {
