@@ -17,7 +17,7 @@
         android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end"
-        android:paddingBottom="6dp" />
+        android:paddingBottom="4dp" />
 
     <TextView android:id="@+id/w_fee" style="@style/WLine" />
     <TextView android:id="@+id/w_remain" style="@style/WLine" />
@@ -27,4 +27,20 @@
     <TextView android:id="@+id/w_voice" style="@style/WLine" />
     <TextView android:id="@+id/w_point" style="@style/WLine" />
     <TextView android:id="@+id/w_star" style="@style/WLine" />
+
+    <TextView
+        android:id="@+id/w_title2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="广电 · 话费流量"
+        android:textColor="#FFFFFFFF"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp" />
+
+    <TextView android:id="@+id/w_fee2" style="@style/WLine" />
+    <TextView android:id="@+id/w_remain2" style="@style/WLine" />
 </LinearLayout>
