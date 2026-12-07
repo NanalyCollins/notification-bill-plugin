@@ -64,7 +64,7 @@ final class UnicomApi {
                 if (auto) syncAsync(ctx, false);
                 sHandler.postDelayed(this, intervalMs(ctx));
             }
-        }, 6000);
+        }, intervalMs(ctx));
     }
 
     /** 间隔改变后重新排程。 */
