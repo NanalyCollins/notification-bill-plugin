@@ -590,7 +590,19 @@ private fun StatsTab(snaps: List<Snap>, range: Int, onRange: (Int) -> Unit, dark
     }
 
     Group(title = "最近记录") {
-        val recent = inRange.takeLast(12).reversed()
+        // 展示层按运营商去重：同一运营商值没变的重复记录只保留最新一条
+        val dedup = ArrayList<Snap>()
+        val idxOf = HashMap<String, Int>()
+        for (sn in inRange) {
+            val pi = idxOf[sn.c]
+            if (pi != null) {
+                val pv = dedup[pi]
+                if (pv.r == sn.r && pv.f == sn.f) { dedup[pi] = sn; continue }
+            }
+            idxOf[sn.c] = dedup.size
+            dedup.add(sn)
+        }
+        val recent = dedup.sortedBy { it.t }.takeLast(12).reversed()  // 按时间排序后取最近 12 条（最新在上）
         if (recent.isEmpty()) {
             Item { T("暂无记录", CouiTextKind.ItemSummary) }
         } else {
