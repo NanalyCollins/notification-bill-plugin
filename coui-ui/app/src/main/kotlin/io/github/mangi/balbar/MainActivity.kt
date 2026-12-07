@@ -115,26 +115,38 @@ class MainActivity : ComponentActivity() {
                 val t = fetchLatestTag()
                 val cur = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
                 if (!t.isNullOrEmpty() && cmpVer(t.replace("v", ""), cur) > 0) {
-                    val forced = isForceMarked(t)   // 只有发布者在 release 正文写 FORCE_UPDATE 才强制
+                    val meta = fetchReleaseMeta(t)      // Pair(是否强制, 更新内容)
+                    val forced = meta.first
+                    val notes = meta.second
                     runOnUiThread {
-                        if (!forced) {
-                            try { Toast.makeText(this, "发现新版本 $t（可在“关于”里检查更新）", Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
-                            return@runOnUiThread
-                        }
                         try {
-                            val dlg = AlertDialog.Builder(this)
-                                .setTitle("请更新（强制）")
-                                .setMessage("发布者要求更新到 $t，请更新后使用。")
-                                .setCancelable(false)
-                                .setPositiveButton("去更新") { _, _ ->
-                                    try {
-                                        startActivity(Intent(Intent.ACTION_VIEW,
-                                            Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    } catch (_: Throwable) {}
-                                    finish()
-                                }
-                                .create()
+                            val b = AlertDialog.Builder(this)
+                            if (forced) {
+                                b.setTitle("请更新 $t（强制）")
+                                    .setMessage(notes.ifBlank { "发布者要求更新到 $t，请更新后使用。" })
+                                    .setCancelable(false)
+                                    .setPositiveButton("去更新") { _, _ ->
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW,
+                                                Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        } catch (_: Throwable) {}
+                                        finish()
+                                    }
+                            } else {
+                                b.setTitle("发现新版本 $t")
+                                    .setMessage(notes.ifBlank { "有新版本可用，可在“关于”里检查更新。" })
+                                    .setCancelable(true)
+                                    .setPositiveButton("去更新") { _, _ ->
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW,
+                                                Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        } catch (_: Throwable) {}
+                                    }
+                                    .setNegativeButton("稍后") { _, _ -> }
+                            }
+                            val dlg = b.create()
                             dlg.setCanceledOnTouchOutside(false)
                             dlg.show()
                         } catch (_: Throwable) {}
@@ -1040,14 +1052,52 @@ private fun cmpVer(a: String, b: String): Int {
     return 0
 }
 
-private fun isForceMarked(tag: String): Boolean {
+private fun fetchReleaseMeta(tag: String): Pair<Boolean, String> {
     var c: HttpURLConnection? = null
     return try {
         c = URL("https://github.com/NanalyCollins/notification-bill-plugin/releases/tag/" + tag).openConnection() as HttpURLConnection
         c.connectTimeout = 8000
         c.readTimeout = 8000
         c.setRequestProperty("User-Agent", "balbar")
-        val txt = c.inputStream.bufferedReader().readText()
-        txt.contains("FORCE_UPDATE")
-    } catch (_: Throwable) { false } finally { try { c?.disconnect() } catch (_: Throwable) {} }
+        val html = c.inputStream.bufferedReader().readText()
+        val forced = html.contains("FORCE_UPDATE")
+        var n = extractNotes(html)
+        for (mk in arrayOf("校验和", "MD5", "安装：")) {
+            val k = n.indexOf(mk)
+            if (k > 0) { n = n.substring(0, k); break }
+        }
+        Pair(forced, n.trim().take(2000))
+    } catch (_: Throwable) { Pair(false, "") } finally { try { c?.disconnect() } catch (_: Throwable) {} }
+}
+
+private fun extractNotes(html: String): String {
+    val i = html.indexOf("markdown-body")
+    if (i < 0) return ""
+    val open = html.indexOf('>', i)
+    if (open < 0) return ""
+    var depth = 1
+    var p = open + 1
+    var end = -1
+    while (true) {
+        val nd = html.indexOf("<div", p)
+        val cd = html.indexOf("</div>", p)
+        if (cd < 0) return ""
+        if (nd in (p until cd)) { depth++; p = nd + 4 } else { depth--; if (depth == 0) { end = cd; break }; p = cd + 6 }
+    }
+    if (end < 0) return ""
+    return htmlToText(html.substring(open + 1, end))
+}
+
+private fun htmlToText(h: String): String {
+    var s = h
+    s = s.replace(Regex("(?i)<br\\s*/?>"), "\n")
+    s = s.replace(Regex("(?i)</p>"), "\n")
+    s = s.replace(Regex("(?i)</h[1-6]>"), "\n")
+    s = s.replace(Regex("(?i)<li[^>]*>"), "• ")
+    s = s.replace(Regex("(?i)</li>"), "\n")
+    s = s.replace(Regex("<[^>]+>"), "")
+    s = s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    s = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+    s = s.replace(Regex("\n[ \t]+"), "\n").replace(Regex("\n{3,}"), "\n\n")
+    return s.trim()
 }
