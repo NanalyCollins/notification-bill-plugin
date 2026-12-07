@@ -68,6 +68,18 @@ final class Common {
     static final String KEY_API_MSG = "api_msg";
     /** 最近一次联通接口/ Cookie 是否成功（用于概览显示 Cookie 状态）。 */
     static final String KEY_API_OK = "api_ok";
+    /** 联通余量详情（queryOcsPackageFlowLeft）：已用流量 / 总量 / 已用百分比 / 套餐名 / 明细文本。 */
+    static final String KEY_USED_FLOW = "used_flow";
+    static final String KEY_TOTAL_FLOW = "total_flow";
+    static final String KEY_FLOW_PCT = "flow_pct";
+    static final String KEY_PKG_NAME = "pkg_name";
+    static final String KEY_FLOW_DETAIL = "flow_detail";
+    /** 联通其它信息：剩余语音/短信/积分/云盘/云智手机（来自接口明文）。 */
+    static final String KEY_VOICE_REMAIN = "voice_remain";
+    static final String KEY_SMS_REMAIN = "sms_remain";
+    static final String KEY_POINT = "point";
+    static final String KEY_CLOUD_DISK = "cloud_disk";
+    static final String KEY_CLOUD_MACHINE = "cloud_machine";
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
