@@ -261,6 +261,8 @@ private fun App() {
     var updTag by remember { mutableStateOf("") }
     var updForced by remember { mutableStateOf(false) }
     var updNotes by remember { mutableStateOf("") }
+    var licVisible by remember { mutableStateOf(false) }
+    var licText by remember { mutableStateOf("") }
     val curVer = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
 
     fun doCheck(silentIfLatest: Boolean) {
@@ -300,6 +302,16 @@ private fun App() {
             if (updForced) (ctx as? android.app.Activity)?.finish()
         }),
         dismissAction = if (updForced) null else CouiDialogAction("稍后", onClick = { updVisible = false }),
+        material = null,
+        backdrop = null,
+    )
+
+    Dialog(
+        visible = licVisible,
+        onDismissRequest = { licVisible = false },
+        title = "开源许可 / 第三方声明",
+        message = licText,
+        confirmAction = CouiDialogAction("关闭", onClick = { licVisible = false }),
         material = null,
         backdrop = null,
     )
@@ -462,6 +474,10 @@ private fun App() {
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
                     onCheckUpdate = { doCheck(false) },
+                    onShowLicense = {
+                        try { licText = ctx.assets.open("THIRD_PARTY_NOTICES.txt").bufferedReader().readText() } catch (_: Throwable) { licText = "见仓库 THIRD-PARTY-NOTICES.md" }
+                        licVisible = true
+                    },
                     onOpenA11y = {
                         try {
                             ctx.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -772,7 +788,7 @@ private fun SettingsTab(
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
     onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit, onToggleAutoOpen: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
-    onReadCookie: () -> Unit, onOpenA11y: () -> Unit, onCheckUpdate: () -> Unit,
+    onReadCookie: () -> Unit, onOpenA11y: () -> Unit, onCheckUpdate: () -> Unit, onShowLicense: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -874,6 +890,12 @@ private fun SettingsTab(
             summary = { T("github.com/ItosEO/COUI-Kit", CouiTextKind.ItemSummary) },
             onClick = { openUrl("https://github.com/ItosEO/COUI-Kit") },
         ) { T("COUI-Kit 仓库") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.SafeBox) },
+            summary = { T("第三方开源许可声明 / MPL-2.0", CouiTextKind.ItemSummary) },
+            onClick = { onShowLicense() },
+        ) { T("开源许可") }
     }
 }
 
