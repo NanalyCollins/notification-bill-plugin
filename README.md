@@ -68,3 +68,12 @@ src/                         旧版原生 View 源码（历史存档，非当前
 ## 版本 / 下载
 
 - Releases：https://github.com/NanalyCollins/notification-bill-plugin/releases
+
+## 开源许可 / Third-Party Notices
+
+本项目依赖的第三方组件（含 **COUI-Kit，Mozilla Public License 2.0**）的许可证信息与源码获取方式，
+见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+- COUI-Kit（`com.github.itoseo.coui-kit:coui` / `coui-icons`，MPL-2.0，版本 17.0.1-alpha1）
+  以上游 AAR 未修改依赖方式使用，源码：https://github.com/ItosEO/COUI-Kit/tree/v17.0.1-alpha1
+- MPL-2.0 许可证全文：https://www.mozilla.org/MPL/2.0/
