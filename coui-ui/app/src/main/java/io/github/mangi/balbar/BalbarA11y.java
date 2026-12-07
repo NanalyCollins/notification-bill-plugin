@@ -257,6 +257,10 @@ public class BalbarA11y extends AccessibilityService {
         i.putExtra(Common.EXTRA_SUFFIX, sp.getString(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX));
         i.putExtra(Common.EXTRA_ENABLED, sp.getBoolean(Common.KEY_ENABLED, true));
         sendBroadcast(i);
+        try {
+            BalbarWidget.updateAll(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void putIfNotEmpty(Intent i, String key, String v) {
