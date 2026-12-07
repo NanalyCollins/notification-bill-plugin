@@ -14,4 +14,15 @@
         <item name="android:ellipsize">end</item>
         <item name="android:paddingTop">2dp</item>
     </style>
+
+    <style name="WRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">#FFF2F4F8</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:paddingTop">3dp</item>
+    </style>
 </resources>
