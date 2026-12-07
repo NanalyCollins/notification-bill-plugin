@@ -2,6 +2,10 @@ package io.github.collins.balbar
 
 import android.content.Context
 import android.content.Intent
+import android.app.AlertDialog
+import android.net.Uri
+import java.net.HttpURLConnection
+import java.net.URL
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -105,6 +109,34 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.getBooleanExtra("read_cookie", false)) {
             window.decorView.postDelayed({ Ui.readCookieNow(this) }, 500)
         }
+        // 强制更新：有更新则不可取消提示，必须更新（旧版有已知问题，可能异常耗电）
+        try {
+            Thread {
+                val t = fetchLatestTag()
+                val cur = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
+                if (!t.isNullOrEmpty() && cmpVer(t.replace("v", ""), cur) > 0) {
+                    runOnUiThread {
+                        try {
+                            val dlg = AlertDialog.Builder(this)
+                                .setTitle("发现新版本 $t")
+                                .setMessage("当前 $cur 存在已知问题（可能导致异常耗电），请更新后使用。")
+                                .setCancelable(false)
+                                .setPositiveButton("去更新") { _, _ ->
+                                    try {
+                                        startActivity(Intent(Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    } catch (_: Throwable) {}
+                                    finish()
+                                }
+                                .create()
+                            dlg.setCanceledOnTouchOutside(false)
+                            dlg.show()
+                        } catch (_: Throwable) {}
+                    }
+                }
+            }.start()
+        } catch (_: Throwable) {}
         if (intent != null && intent.getBooleanExtra("check_update", false)) {
             window.decorView.postDelayed({ Updater.check(this) }, 500)
         }
@@ -972,4 +1004,33 @@ private fun WidgetFieldsGroup() {
             ) { T(label) }
         }
     }
+}
+
+private fun fetchLatestTag(): String? {
+    var c: HttpURLConnection? = null
+    return try {
+        c = URL("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest").openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        c.setRequestProperty("User-Agent", "balbar")
+        c.responseCode
+        val loc = c.getHeaderField("Location")
+        if (loc != null) {
+            val i = loc.indexOf("/releases/tag/")
+            if (i >= 0) loc.substring(i + "/releases/tag/".length).trim() else null
+        } else null
+    } catch (_: Throwable) { null } finally { try { c?.disconnect() } catch (_: Throwable) {} }
+}
+
+private fun cmpVer(a: String, b: String): Int {
+    val x = a.replace(Regex("[^0-9.]"), "").split(".").filter { it.isNotEmpty() }
+    val y = b.replace(Regex("[^0-9.]"), "").split(".").filter { it.isNotEmpty() }
+    val n = maxOf(x.size, y.size)
+    for (i in 0 until n) {
+        val xi = x.getOrNull(i)?.toIntOrNull() ?: 0
+        val yi = y.getOrNull(i)?.toIntOrNull() ?: 0
+        if (xi != yi) return xi - yi
+    }
+    return 0
 }
