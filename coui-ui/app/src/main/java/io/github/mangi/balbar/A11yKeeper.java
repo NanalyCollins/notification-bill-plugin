@@ -1,13 +1,20 @@
 package io.github.collins.balbar;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
 import java.util.concurrent.TimeUnit;
 
-/** 用 root 定期把本应用的无障碍服务写回 enabled_accessibility_services，保持持久启用。 */
+/**
+ * 用 root 定期把本应用的无障碍服务写回 enabled_accessibility_services，保持持久启用；
+ * 同时用它这个「已验证能按时触发」的 60s 定时器，统一驱动周期刷新：
+ *  - 卡1（联通）按 api_interval1 拉接口；
+ *  - 其它运营商按 api_interval2 走 CarrierAuto.runCycle（拉起→无障碍读→关闭）。
+ * 之前 UnicomApi/AutoCookie 各自的 Handler 定时实测不触发，故并入此处统一调度。
+ */
 final class A11yKeeper {
 
     private static final String TAG = "BalBarA11yKeep";
@@ -41,7 +48,7 @@ final class A11yKeeper {
         }
     }
 
-    /** 每 60s 校准一次（配合 KeepAlive 前台进程常驻）。 */
+    /** 每 60s 一次：校准无障碍 + 到点触发周期刷新。 */
     static void schedule(final Context ctx) {
         if (sStarted) return;
         sStarted = true;
@@ -49,9 +56,46 @@ final class A11yKeeper {
         sHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                ensure(ctx.getApplicationContext());
+                tick(ctx.getApplicationContext());
                 sHandler.postDelayed(this, 60000);
             }
         }, 4000);
+    }
+
+    private static void tick(final Context ctx) {
+        ensure(ctx);
+        try {
+            final SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+            if (!sp.getBoolean(Common.KEY_AUTO_ON, true)) return;   // 关闭定时刷新
+            final long now = System.currentTimeMillis();
+            long lastU = sp.getLong("auto_last_u", 0L);
+            long lastO = sp.getLong("auto_last_o", 0L);
+            int m1 = sp.getInt(Common.KEY_API_INTERVAL1,
+                    sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
+            int m2 = sp.getInt(Common.KEY_API_INTERVAL2,
+                    sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
+            if (m1 < 1) m1 = 1;
+            if (m2 < 1) m2 = 1;
+            boolean dueO = now - lastO >= (long) m2 * 60000L;
+            boolean dueU = now - lastU >= (long) m1 * 60000L;
+
+            if (dueO) {
+                // 其它运营商：拉 Cycle（内含联通接口 + 拉起营业厅读取 + 快照）
+                sp.edit().putLong("auto_last_o", now).putLong("auto_last_u", now).apply();
+                Log.i(TAG, "periodic runCycle (m2=" + m2 + "min)");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try { CarrierAuto.runCycle(ctx); } catch (Throwable t) { Log.w(TAG, "cycle", t); }
+                    }
+                }, "balbar-tick-cycle").start();
+            } else if (dueU) {
+                sp.edit().putLong("auto_last_u", now).apply();
+                Log.i(TAG, "periodic unicom (m1=" + m1 + "min)");
+                try { UnicomApi.syncAsync(ctx, false); } catch (Throwable t) { Log.w(TAG, "sync", t); }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "tick fail", t);
+        }
     }
 }
