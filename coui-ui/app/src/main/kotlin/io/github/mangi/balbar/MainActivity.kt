@@ -897,7 +897,31 @@ private fun WidgetFieldsGroup() {
         (sp.getString(Common.KEY_WIDGET_FIELDS, Common.DEFAULT_WIDGET_FIELDS) ?: "")
             .split(",").filter { it.isNotBlank() }.toSet()
     }
-    Group(title = "桌面小组件", footer = "长按桌面空白处 → 小组件 → 添加「通知栏话费插件」；此处勾选要显示的信息") {
+    Group(title = "桌面小组件", footer = "长按桌面空白处 → 小组件 → 添加「通知栏话费插件」；卡1/卡2 是否加入；下面勾选卡1要显示的字段") {
+        val card1On = sp.getBoolean(Common.KEY_WIDGET_CARD1, true)
+        val card2On = sp.getBoolean(Common.KEY_WIDGET_CARD2, true)
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Phone) },
+            summary = { T(if (card1On) "显示" else "隐藏", CouiTextKind.ItemSummary) },
+            trailing = {
+                Switch(checked = card1On, dark = dark, onCheckedChange = { v ->
+                    sp.edit().putBoolean(Common.KEY_WIDGET_CARD1, v).apply()
+                    BalbarWidget.updateAll(ctx); rev++
+                })
+            },
+        ) { T("卡1（联通）") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Phone) },
+            summary = { T(if (card2On) "显示" else "隐藏", CouiTextKind.ItemSummary) },
+            trailing = {
+                Switch(checked = card2On, dark = dark, onCheckedChange = { v ->
+                    sp.edit().putBoolean(Common.KEY_WIDGET_CARD2, v).apply()
+                    BalbarWidget.updateAll(ctx); rev++
+                })
+            },
+        ) { T("卡2（其它运营商）") }
+        RowDivider()
         fields.forEachIndexed { i, pair ->
             if (i > 0) RowDivider()
             val key = pair.first
