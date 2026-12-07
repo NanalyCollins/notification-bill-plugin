@@ -86,7 +86,7 @@ final class Bar {
         });
     }
 
-    private static void hookSetSimcardFlow() {
+        private static void hookSetSimcardFlow() {
         final String[] names = {
                 "com.vivo.systemui.statusbar.phone.VivoStatusBarEx",
                 "com.vivo.systemui.statusbar.network.VivoFlowDisplayView",
@@ -392,13 +392,20 @@ final class Bar {
                 String ck = str(i, Common.EXTRA_API_COOKIE);
                 boolean on = i.getBooleanExtra(Common.EXTRA_API_ON, true);
                 String aid = str(i, Common.EXTRA_API_APPID);
-                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                String oldCk = spx.getString(Common.KEY_API_COOKIE, "");
+                spx.edit()
                         .putString(Common.KEY_API_COOKIE, ck)
                         .putBoolean(Common.KEY_API_ON, on)
                         .putString(Common.KEY_API_APPID, aid)
                         .apply();
                 log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
-                UnicomApi.syncAsync(sApp, false);
+                // Cookie 未变化就不再触发同步（避免配置广播与 sync 互相回环导致 CPU 飙高）
+                if (!ck.equals(oldCk)) {
+                    UnicomApi.syncAsync(sApp, false);
+                } else {
+                    log("cookie unchanged, skip sync");
+                }
             }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
