@@ -89,6 +89,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -109,51 +111,6 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.getBooleanExtra("read_cookie", false)) {
             window.decorView.postDelayed({ Ui.readCookieNow(this) }, 500)
         }
-        // 强制更新：有更新则不可取消提示，必须更新（旧版有已知问题，可能异常耗电）
-        try {
-            Thread {
-                val t = fetchLatestTag()
-                val cur = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
-                if (!t.isNullOrEmpty() && cmpVer(t.replace("v", ""), cur) > 0) {
-                    val meta = fetchReleaseMeta(t)      // Pair(是否强制, 更新内容)
-                    val forced = meta.first
-                    val notes = meta.second
-                    runOnUiThread {
-                        try {
-                            val b = AlertDialog.Builder(this)
-                            if (forced) {
-                                b.setTitle("请更新 $t（强制）")
-                                    .setMessage(notes.ifBlank { "发布者要求更新到 $t，请更新后使用。" })
-                                    .setCancelable(false)
-                                    .setPositiveButton("去更新") { _, _ ->
-                                        try {
-                                            startActivity(Intent(Intent.ACTION_VIEW,
-                                                Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        } catch (_: Throwable) {}
-                                        finish()
-                                    }
-                            } else {
-                                b.setTitle("发现新版本 $t")
-                                    .setMessage(notes.ifBlank { "有新版本可用，可在“关于”里检查更新。" })
-                                    .setCancelable(true)
-                                    .setPositiveButton("去更新") { _, _ ->
-                                        try {
-                                            startActivity(Intent(Intent.ACTION_VIEW,
-                                                Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest"))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                        } catch (_: Throwable) {}
-                                    }
-                                    .setNegativeButton("稍后") { _, _ -> }
-                            }
-                            val dlg = b.create()
-                            dlg.setCanceledOnTouchOutside(false)
-                            dlg.show()
-                        } catch (_: Throwable) {}
-                    }
-                }
-            }.start()
-        } catch (_: Throwable) {}
         if (intent != null && intent.getBooleanExtra("check_update", false)) {
             window.decorView.postDelayed({ Updater.check(this) }, 500)
         }
@@ -299,6 +256,53 @@ private fun App() {
     val scope = rememberCoroutineScope()
     val dark = CouiTheme.isDark
     val colors = CouiTheme.colorScheme
+
+    var updVisible by remember { mutableStateOf(false) }
+    var updTag by remember { mutableStateOf("") }
+    var updForced by remember { mutableStateOf(false) }
+    var updNotes by remember { mutableStateOf("") }
+    val curVer = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
+
+    fun doCheck(silentIfLatest: Boolean) {
+        scope.launch {
+            val res = try {
+                withContext(Dispatchers.IO) {
+                    val t = fetchLatestTag()
+                    if (t.isNullOrEmpty()) null
+                    else if (cmpVer(t.replace("v", ""), curVer) <= 0) arrayOf(t, "latest", "")
+                    else { val m = fetchReleaseMeta(t); arrayOf(t, if (m.first) "force" else "soft", m.second) }
+                }
+            } catch (_: Throwable) { null }
+            if (res == null) {
+                if (!silentIfLatest) try { Toast.makeText(ctx, "检查更新失败（网络）", Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
+                return@launch
+            }
+            if (res[1] == "latest") {
+                if (!silentIfLatest) try { Toast.makeText(ctx, "已是最新版本（$curVer）", Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
+                return@launch
+            }
+            updTag = res[0]; updForced = res[1] == "force"; updNotes = res[2]; updVisible = true
+        }
+    }
+
+    LaunchedEffect(Unit) { doCheck(true) }
+
+    Dialog(
+        visible = updVisible,
+        onDismissRequest = { if (!updForced) updVisible = false },
+        title = if (updForced) "请更新 $updTag（强制）" else "发现新版本 $updTag",
+        message = updNotes.ifBlank { if (updForced) "发布者要求更新到 $updTag，请更新后使用。" else "有新版本可用，可在“关于”里检查更新。" },
+        confirmAction = CouiDialogAction("去更新", onClick = {
+            try {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Throwable) {}
+            updVisible = false
+            if (updForced) (ctx as? android.app.Activity)?.finish()
+        }),
+        dismissAction = if (updForced) null else CouiDialogAction("稍后", onClick = { updVisible = false }),
+        material = null,
+        backdrop = null,
+    )
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var range by rememberSaveable { mutableIntStateOf(1) }
@@ -457,6 +461,7 @@ private fun App() {
                     onToggleAutoOpen = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON_OPEN, v).apply(); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
+                    onCheckUpdate = { doCheck(false) },
                     onOpenA11y = {
                         try {
                             ctx.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -767,7 +772,7 @@ private fun SettingsTab(
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
     onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit, onToggleAutoOpen: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
-    onReadCookie: () -> Unit, onOpenA11y: () -> Unit,
+    onReadCookie: () -> Unit, onOpenA11y: () -> Unit, onCheckUpdate: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -861,7 +866,7 @@ private fun SettingsTab(
         Item(
             icon = { VIcon(CouiIcons.Filled.Radar) },
             summary = { T("对比 GitHub 最新 Release", CouiTextKind.ItemSummary) },
-            onClick = { Updater.check(ctx) },
+            onClick = { onCheckUpdate() },
         ) { T("检查更新") }
         RowDivider()
         Item(
@@ -1037,7 +1042,7 @@ private fun fetchLatestTag(): String? {
             val i = loc.indexOf("/releases/tag/")
             if (i >= 0) loc.substring(i + "/releases/tag/".length).trim() else null
         } else null
-    } catch (_: Throwable) { null } finally { try { c?.disconnect() } catch (_: Throwable) {} }
+    } catch (e: Throwable) { try { android.util.Log.w("BalBarUpd", "fetch latest fail", e) } catch (_: Throwable) {}; null } finally { try { c?.disconnect() } catch (_: Throwable) {} }
 }
 
 private fun cmpVer(a: String, b: String): Int {
