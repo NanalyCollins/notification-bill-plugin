@@ -135,6 +135,8 @@ data class UiState(
     val point: String,
     val cloudDisk: String,
     val cloudMachine: String,
+    val flowPkgs: String,
+    val star: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -163,6 +165,8 @@ private fun readState(ctx: Context): UiState {
         point = g(Common.KEY_POINT, ""),
         cloudDisk = g(Common.KEY_CLOUD_DISK, ""),
         cloudMachine = g(Common.KEY_CLOUD_MACHINE, ""),
+        flowPkgs = g(Common.KEY_FLOW_PKGS, ""),
+        star = g(Common.KEY_STAR, ""),
     )
 }
 
@@ -459,10 +463,24 @@ private fun OverviewTab(
             Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
                 summary = { T("总量", CouiTextKind.ItemSummary) },
                 trailing = { T(state.totalFlow, CouiTextKind.ItemValue) }) { T("总量") }
+            if (state.flowPkgs.isNotEmpty()) {
+                state.flowPkgs.split("\n").forEach { line ->
+                    if (line.isNotEmpty()) {
+                        RowDivider()
+                        val seg = line.split("|")
+                        Item(
+                            icon = { VIcon(CouiIcons.Filled.Phone) },
+                            summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
+                            trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
+                        ) { T(seg.getOrElse(0) { "" }) }
+                    }
+                }
+            }
         }
     }
 
     val others = listOfNotNull(
+        state.star.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "联通星级", "V$it") },
         state.voiceRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Phone, "剩余语音", it) },
         state.smsRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "剩余短信", it) },
         state.point.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "到期积分", it) },
