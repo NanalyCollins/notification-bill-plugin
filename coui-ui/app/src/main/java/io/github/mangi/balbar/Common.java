@@ -83,6 +83,9 @@ final class Common {
     /** 逐包明细（每行：套餐名|已用/总量|百分比）与联通星级。 */
     static final String KEY_FLOW_PKGS = "flow_pkgs";
     static final String KEY_STAR = "star";
+    /** 桌面小组件显示字段（逗号分隔：fee,remain,used,total,pkg,voice,point,star）。 */
+    static final String KEY_WIDGET_FIELDS = "widget_fields";
+    static final String DEFAULT_WIDGET_FIELDS = "fee,remain,used,total,pkg,voice,point,star";
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
