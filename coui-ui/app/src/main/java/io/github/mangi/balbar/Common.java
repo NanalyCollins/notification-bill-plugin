@@ -86,6 +86,9 @@ final class Common {
     /** 桌面小组件显示字段（逗号分隔：fee,remain,used,total,pkg,voice,point,star）。 */
     static final String KEY_WIDGET_FIELDS = "widget_fields";
     static final String DEFAULT_WIDGET_FIELDS = "fee,remain,used,total,pkg,voice,point,star";
+    /** 小组件是否显示卡1/卡2（其它运营商）。 */
+    static final String KEY_WIDGET_CARD1 = "widget_card1";
+    static final String KEY_WIDGET_CARD2 = "widget_card2";
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
