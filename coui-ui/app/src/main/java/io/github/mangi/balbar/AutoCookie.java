@@ -17,7 +17,6 @@ import java.io.InputStreamReader;
  * App 侧：用 root 从联通 App 的 WebView Cookies 库读出登录态，写入 prefs 并触发 SystemUI 同步。
  *
  * v1.3.0：读取成功后，如果是本流程自动拉起的联通 App，读到就自动关闭联通 App。
- * v1.8.0：拉起联通前记录旋转锁状态，读完自动还原。
  */
 final class AutoCookie {
 
@@ -56,7 +55,7 @@ final class AutoCookie {
                 }
                 sHandler.postDelayed(this, intervalMs(ctx));
             }
-        }, 8000);
+        }, intervalMs(ctx));
     }
 
     static long intervalMs(Context ctx) {
