@@ -10,11 +10,16 @@ import android.content.SharedPreferences;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
- * 桌面小组件：显示联通话费/流量等信息，字段/运营商可在 App 设置页自定义。
+ * 桌面小组件：显示话费/流量等信息，字段/运营商可在 App 设置页自定义。
  * 数据来自本应用 prefs（同进程，可直接读）。
  */
 public class BalbarWidget extends AppWidgetProvider {
@@ -32,7 +37,6 @@ public class BalbarWidget extends AppWidgetProvider {
         if (ACTION_REFRESH.equals(intent.getAction())) updateAll(context);
     }
 
-    /** 供别处（sync / 无障碍读到后）主动刷新所有小组件。 */
     public static void updateAll(Context ctx) {
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
@@ -65,20 +69,48 @@ public class BalbarWidget extends AppWidgetProvider {
         String bal1 = nz(sp.getString(Common.KEY_BALANCE1, ""));
         String rem1 = nz(sp.getString(Common.KEY_REMAIN1, ""));
         boolean d1 = card1 && (!bal1.isEmpty() || !rem1.isEmpty());
-        rv.setViewVisibility(R.id.w_title, d1 ? View.VISIBLE : View.GONE);
-        if (d1) rv.setTextViewText(R.id.w_title, c1 + " · 话费流量");
-        setRow(rv, R.id.w_fee, d1 && on.contains("fee"), "话费", bal1, " 元");
-        setRow(rv, R.id.w_remain, d1 && on.contains("remain"), "剩余流量", rem1, "");
+
+        rv.setTextViewText(R.id.w_title, c1 + " · 话费流量");
+        rv.setTextViewText(R.id.w_time, "更新 " + timeText(sp));
+
+        // 已用 + 进度条（仅联通）
         String used = nz(sp.getString(Common.KEY_USED_FLOW, ""));
+        String total = nz(sp.getString(Common.KEY_TOTAL_FLOW, ""));
         String pct = nz(sp.getString(Common.KEY_FLOW_PCT, ""));
-        setRow(rv, R.id.w_used, d1 && c1Unicom && on.contains("used"), "已用",
-                used.isEmpty() ? "" : used + (pct.isEmpty() ? "" : " (" + pct + "%)"), "");
-        setRow(rv, R.id.w_total, d1 && c1Unicom && on.contains("total"), "总量", nz(sp.getString(Common.KEY_TOTAL_FLOW, "")), "");
-        setRow(rv, R.id.w_pkg, d1 && c1Unicom && on.contains("pkg"), "套餐", nz(sp.getString(Common.KEY_PKG_NAME, "")), "");
-        setRow(rv, R.id.w_voice, d1 && c1Unicom && on.contains("voice"), "语音", nz(sp.getString(Common.KEY_VOICE_REMAIN, "")), "");
-        setRow(rv, R.id.w_point, d1 && c1Unicom && on.contains("point"), "积分", nz(sp.getString(Common.KEY_POINT, "")), "");
-        String star = nz(sp.getString(Common.KEY_STAR, ""));
-        setRow(rv, R.id.w_star, d1 && c1Unicom && on.contains("star"), "星级", star.isEmpty() ? "" : "V" + star, "");
+        boolean showUsed = d1 && c1Unicom && on.contains("used") && !used.isEmpty();
+        if (showUsed) {
+            StringBuilder u = new StringBuilder("已用 ").append(used);
+            if (on.contains("total") && !total.isEmpty()) u.append(" / 总 ").append(total);
+            if (!pct.isEmpty()) u.append(" · ").append(pct).append("%");
+            rv.setTextViewText(R.id.w_used, u.toString());
+            rv.setViewVisibility(R.id.w_used, View.VISIBLE);
+            int pv = 0;
+            try { pv = Math.max(0, Math.min(100, Integer.parseInt(pct.replaceAll("[^0-9]", "")))); } catch (Throwable ignored) {}
+            rv.setProgressBar(R.id.w_bar, 100, pv, false);
+            rv.setViewVisibility(R.id.w_bar, View.VISIBLE);
+        } else {
+            rv.setViewVisibility(R.id.w_used, View.GONE);
+            rv.setViewVisibility(R.id.w_bar, View.GONE);
+        }
+
+        row(rv, R.id.w_remain, d1 && on.contains("remain") && !rem1.isEmpty(), "剩余流量", rem1, "");
+        row(rv, R.id.w_fee, d1 && on.contains("fee") && !bal1.isEmpty(), "话费", bal1, " 元");
+        String pkg = nz(sp.getString(Common.KEY_PKG_NAME, ""));
+        row(rv, R.id.w_pkg, d1 && c1Unicom && on.contains("pkg") && !pkg.isEmpty(), "套餐", pkg, "");
+
+        // 语音 / 积分 / 星级 合一行
+        List<String> meta = new ArrayList<>();
+        if (d1 && c1Unicom) {
+            if (on.contains("voice")) { String v = nz(sp.getString(Common.KEY_VOICE_REMAIN, "")); if (!v.isEmpty()) meta.add("语音 " + v); }
+            if (on.contains("point")) { String v = nz(sp.getString(Common.KEY_POINT, "")); if (!v.isEmpty()) meta.add("积分 " + v); }
+            if (on.contains("star")) { String v = nz(sp.getString(Common.KEY_STAR, "")); if (!v.isEmpty()) meta.add("星级 V" + v); }
+        }
+        if (meta.isEmpty()) {
+            rv.setViewVisibility(R.id.w_meta, View.GONE);
+        } else {
+            rv.setTextViewText(R.id.w_meta, String.join(" · ", meta));
+            rv.setViewVisibility(R.id.w_meta, View.VISIBLE);
+        }
 
         // ---- 卡2（其它运营商，如广电；数据来自无障碍） ----
         boolean card2 = sp.getBoolean(Common.KEY_WIDGET_CARD2, true);
@@ -89,8 +121,8 @@ public class BalbarWidget extends AppWidgetProvider {
         boolean d2 = card2 && (!bal2.isEmpty() || !rem2.isEmpty());
         rv.setViewVisibility(R.id.w_title2, d2 ? View.VISIBLE : View.GONE);
         if (d2) rv.setTextViewText(R.id.w_title2, c2 + " · 话费流量");
-        setRow(rv, R.id.w_fee2, d2, "话费", bal2, " 元");
-        setRow(rv, R.id.w_remain2, d2, "剩余流量", rem2, "");
+        row(rv, R.id.w_fee2, d2 && !bal2.isEmpty(), "话费", bal2, " 元");
+        row(rv, R.id.w_remain2, d2 && !rem2.isEmpty(), "剩余流量", rem2, "");
 
         try {
             Intent open = new Intent(ctx, MainActivity.class);
@@ -102,11 +134,23 @@ public class BalbarWidget extends AppWidgetProvider {
         return rv;
     }
 
+    private static String timeText(SharedPreferences sp) {
+        try {
+            String ms = sp.getString(Common.KEY_API_LAST, "");
+            long t = 0;
+            if (ms != null && !ms.isEmpty()) t = Long.parseLong(ms.trim());
+            if (t <= 0) return "点击刷新";
+            return new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private static String nz(String s) {
         return s == null ? "" : s.trim();
     }
 
-    private static void setRow(RemoteViews rv, int id, boolean enabled, String label, String value, String unit) {
+    private static void row(RemoteViews rv, int id, boolean enabled, String label, String value, String unit) {
         if (enabled && value != null && !value.isEmpty()) {
             rv.setTextViewText(id, label + " " + value + unit);
             rv.setViewVisibility(id, View.VISIBLE);
