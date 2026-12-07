@@ -64,10 +64,25 @@ final class StatsStore {
             o.put("c", carrier);
             if (remain >= 0) o.put("r", round(remain));
             if (fee >= 0) o.put("f", round(fee));
-            if (a.length() > 0) {
-                JSONObject last = a.getJSONObject(a.length() - 1);
-                if (carrier.equals(last.optString("c")) && now - last.optLong("t") < 60000L) {
-                    a.put(a.length() - 1, o);
+            int idx = -1;
+            for (int i = a.length() - 1; i >= 0; i--) {
+                if (carrier.equals(a.getJSONObject(i).optString("c"))) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx >= 0) {
+                JSONObject last = a.getJSONObject(idx);
+                long dt = now - last.optLong("t");
+                boolean sameVal = true;
+                if (remain >= 0) sameVal = sameVal && (Math.abs(last.optDouble("r", Double.NaN) - round(remain)) < 0.001);
+                if (fee >= 0) sameVal = sameVal && (Math.abs(last.optDouble("f", Double.NaN) - round(fee)) < 0.001);
+                // 同一运营商：60 秒内、或数值没变 → 只更新那条的时间/值，不再追加（消除重复）
+                if (dt < 60000L || sameVal) {
+                    last.put("t", now);
+                    if (remain >= 0) last.put("r", round(remain));
+                    if (fee >= 0) last.put("f", round(fee));
+                    a.put(idx, last);
                     sp(c).edit().putString(K, a.toString()).apply();
                     return;
                 }
