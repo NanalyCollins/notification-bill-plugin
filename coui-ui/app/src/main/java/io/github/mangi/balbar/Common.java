@@ -80,6 +80,9 @@ final class Common {
     static final String KEY_POINT = "point";
     static final String KEY_CLOUD_DISK = "cloud_disk";
     static final String KEY_CLOUD_MACHINE = "cloud_machine";
+    /** 逐包明细（每行：套餐名|已用/总量|百分比）与联通星级。 */
+    static final String KEY_FLOW_PKGS = "flow_pkgs";
+    static final String KEY_STAR = "star";
     static final String EXTRA_API_COOKIE = "api_cookie";
     static final String EXTRA_API_ON = "api_on";
     static final String EXTRA_API_APPID = "api_appid";
