@@ -43,8 +43,8 @@ src/                         旧版原生 View 源码（历史存档，非当前
 
 ## 依赖
 
-- `io.github.itoseo:coui:17.0.0`（上游 https://github.com/ItosEO/COUI-Kit ）
-- `io.github.itoseo:coui-icons:17.0.0`
+- `com.github.itoseo.coui-kit:coui:17.0.1-alpha1`（JitPack；上游 https://github.com/ItosEO/COUI-Kit ）
+- `com.github.itoseo.coui-kit:coui-icons:17.0.1-alpha1`（JitPack；Maven Central 最新为 17.0.0）
 - Compose BOM 2026.09.00 / activity-compose 1.13.0；compileSdk 37 / minSdk 34
 
 ## 构建
