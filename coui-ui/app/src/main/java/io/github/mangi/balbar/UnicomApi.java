@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
@@ -32,6 +33,9 @@ final class UnicomApi {
     static final String K_MSG = "api_msg";
     private static final String API =
             "https://m.client.10010.com/mobileserviceimportant/home/queryUserInfoSeven";
+    /** 余量查询：给「已用流量 / 总量 / 每包百分比 / 套餐名」。带 Cookie + 手机号即可（实测无需加密头）。 */
+    private static final String API_DETAIL =
+            "https://m.client.10010.com/servicequerybusiness/operationservice/queryOcsPackageFlowLeftContentRevisedInJune";
     private static final long PERIOD_MS = 30 * 60 * 1000L;
 
     private static Handler sHandler;
@@ -170,6 +174,17 @@ final class UnicomApi {
                 android.content.SharedPreferences.Editor ed = sp.edit();
                 if (flow != null) ed.putString(Common.KEY_REMAIN1, flow);
                 if (fee != null) ed.putString(Common.KEY_BALANCE1, fee);
+                // 顺带把首页其它项也存下：语音 / 积分 / 云盘 / 云智手机
+                String voice = item(resp, "voice", "number");
+                String voiceU = item(resp, "voice", "unit");
+                String point = item(resp, "point", "number");
+                String cloud = item(resp, "cloudDisk", "number");
+                String cloudU = item(resp, "cloudDisk", "unit");
+                String cm = item(resp, "cloud_machine", "number");
+                if (voice != null) ed.putString(Common.KEY_VOICE_REMAIN, voice + (voiceU == null ? "" : voiceU));
+                if (point != null) ed.putString(Common.KEY_POINT, point);
+                if (cloud != null) ed.putString(Common.KEY_CLOUD_DISK, cloud + (cloudU == null ? "" : cloudU));
+                if (cm != null) ed.putString(Common.KEY_CLOUD_MACHINE, cm);
                 ed.apply();
                 if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
                     sp.edit().putString(Common.KEY_CARRIER1, "中国联通").apply();
@@ -178,6 +193,10 @@ final class UnicomApi {
             }
             try {
                 Notify.check(ctx);
+            } catch (Throwable ignored) {
+            }
+            try {
+                syncDetail(ctx);   // 顺手拉「余量详情」：已用 / 总量 / 每包百分比
             } catch (Throwable ignored) {
             }
             sp.edit().putString(K_LAST, String.valueOf(System.currentTimeMillis()))
@@ -190,6 +209,76 @@ final class UnicomApi {
             setMsg(ctx, "接口异常：" + t);
             Log.w(TAG, "sync exception", t);
             return false;
+        }
+    }
+
+    /** 拉「余量查询」详情：已用 / 总量 / 已用百分比 / 套餐名（带 Cookie + 手机号即可，明文）。 */
+    static void syncDetail(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        String cookie = sp.getString(K_COOKIE, "");
+        if (cookie == null || cookie.isEmpty()) return;
+        String phone = match(cookie, "c_mobile=([0-9]{6,})");
+        if (phone == null || phone.isEmpty()) {
+            Log.i(TAG, "detail: no phone in cookie");
+            return;
+        }
+        try {
+            String body = "{\"userNumber\":\"" + phone + "\",\"language\":\"chinese\"}";
+            HttpURLConnection c = (HttpURLConnection) new URL(API_DETAIL).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Origin", "https://m.client.10010.com");
+            c.setRequestProperty("Referer", "https://imgxx.client.10010.com/yuliangchaxunsf/");
+            c.setRequestProperty("Accept", "application/json, text/plain, */*");
+            c.setRequestProperty("Cookie", cookie);
+            c.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Version/4.0 Chrome/140.0.7339.25 Mobile Safari/537.36; "
+                    + "unicom{version:android@13.0201,desmobile:0}");
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            String enc = c.getContentEncoding();
+            if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
+                in = new GZIPInputStream(in);
+            }
+            String resp = readAll(in);
+            if (resp == null) {
+                Log.i(TAG, "detail: empty resp http=" + code);
+                return;
+            }
+            String remain = match(resp, "\"canUseFlowAll\"\\s*:\\s*\"?(-?[0-9.]+)");
+            String usedMb = match(resp, "\"allUserFlow\"\\s*:\\s*\"?(-?[0-9.]+)");
+            String pkg = match(resp, "\"packageName\"\\s*:\\s*\"([^\"]*)\"");
+            String sms = match(resp, "\"smsSumresource\"\\s*:\\s*\"?(-?[0-9.]+)");
+            if (remain == null && usedMb == null) {
+                Log.i(TAG, "detail: parse none http=" + code);
+                return;
+            }
+            double r = remain == null ? 0 : Double.parseDouble(remain);      // 剩余, GB
+            double u = usedMb == null ? 0 : Double.parseDouble(usedMb) / 1024.0; // 已用, MB→GB
+            double total = r + u;
+            int pct = total > 0 ? (int) Math.round(u / total * 100) : 0;
+            String usedS = String.format(Locale.US, "%.2fGB", u);
+            String totalS = String.format(Locale.US, "%.2fGB", total);
+            String remainS = String.format(Locale.US, "%.2fGB", r);
+            sp.edit()
+                    .putString(Common.KEY_USED_FLOW, usedS)
+                    .putString(Common.KEY_TOTAL_FLOW, totalS)
+                    .putString(Common.KEY_FLOW_PCT, String.valueOf(pct))
+                    .putString(Common.KEY_PKG_NAME, pkg == null ? "" : pkg)
+                    .putString(Common.KEY_FLOW_DETAIL, "剩余 " + remainS)
+                    .putString(Common.KEY_SMS_REMAIN, sms == null ? "" : sms)
+                    .apply();
+            Log.i(TAG, "detail ok used=" + usedS + " total=" + totalS + " remain=" + remainS
+                    + " pct=" + pct + "% pkg=" + pkg + " sms=" + sms);
+        } catch (Throwable t) {
+            Log.w(TAG, "detail fail", t);
         }
     }
 
