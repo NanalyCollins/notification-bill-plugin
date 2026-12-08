@@ -70,10 +70,10 @@ public class KeepAlive extends Service {
 
     private static Notification build(Context c) {
         String full = netCardText(c);
-        // 折叠态也要显示流量与余额（用紧凑写法，避免和展开态一字不差）
-        String shortText = full.replace(" 剩余 ", " ").replace("剩余 ", "")
-                .replace(" ｜ 话费 ", " · ¥").replace("话费 ", "¥").replace(" 元", "");
-        if (shortText.length() > 48) shortText = shortText.substring(0, 48);
+        String shortText = full;
+        int i = full.indexOf(" 剩余");
+        if (i > 0) shortText = full.substring(0, i);
+        if (shortText.length() > 40) shortText = shortText.substring(0, 40);
         return new Notification.Builder(c, CH)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("话费状态栏")
