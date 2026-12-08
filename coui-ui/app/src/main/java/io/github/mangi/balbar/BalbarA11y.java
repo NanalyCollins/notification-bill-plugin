@@ -261,6 +261,10 @@ public class BalbarA11y extends AccessibilityService {
             BalbarWidget.updateAll(this);
         } catch (Throwable ignored) {
         }
+        try {
+            KeepAlive.updateNotif(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void putIfNotEmpty(Intent i, String key, String v) {
