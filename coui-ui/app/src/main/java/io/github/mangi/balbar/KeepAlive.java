@@ -20,7 +20,7 @@ import java.io.InputStreamReader;
 
 /**
  * 保活用的前台服务：给 balbar 一个前台进程身份，避免被 vivo 冻结/低内存杀掉；
- * 同时常驻通知里显示「联网卡」信息（默认数据卡 + 该卡剩余/话费）。
+ * 同时常驻通知里显示默认数据卡信息（剩余/话费），不再包含「联网卡」字样与槽位标签。
  */
 public class KeepAlive extends Service {
 
@@ -70,10 +70,10 @@ public class KeepAlive extends Service {
 
     private static Notification build(Context c) {
         String full = netCardText(c);
-        String shortText = full;
-        int i = full.indexOf(" 剩余");
-        if (i > 0) shortText = full.substring(0, i);
-        if (shortText.length() > 40) shortText = shortText.substring(0, 40);
+        // 折叠态也要显示流量与余额（用紧凑写法，避免和展开态一字不差）
+        String shortText = full.replace(" 剩余 ", " ").replace("剩余 ", "")
+                .replace(" ｜ 话费 ", " · ¥").replace("话费 ", "¥").replace(" 元", "");
+        if (shortText.length() > 48) shortText = shortText.substring(0, 48);
         return new Notification.Builder(c, CH)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("话费状态栏")
@@ -84,7 +84,7 @@ public class KeepAlive extends Service {
                 .build();
     }
 
-    /** 别处（刷新成功后）调用：重发同 id 通知，更新「联网卡」信息。 */
+    /** 别处（刷新成功后）调用：重发同 id 通知，更新默认数据卡信息。 */
     public static void updateNotif(Context c) {
         try {
             // 只在 App 自身进程发；模块在 SystemUI 进程里也会调到这里，必须跳过，否则会出现第二条通知
@@ -96,7 +96,7 @@ public class KeepAlive extends Service {
         }
     }
 
-    /** 联网卡信息：默认数据卡（联网卡）+ 该卡剩余/话费。 */
+    /** 默认数据卡信息：运营商名 + 剩余/话费（不含「联网卡」字样、不含槽位标签）。 */
     static String netCardText(Context c) {
         try {
             SharedPreferences sp = c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
@@ -142,24 +142,24 @@ public class KeepAlive extends Service {
             }
 
             if (slot == 0 || slot == 1) {
-                String name = slot == 0 ? (c1.isEmpty() ? "卡1" : c1) : (c2.isEmpty() ? "卡2" : c2);
+                String name = slot == 0 ? c1 : c2;
                 String rem = slot == 0 ? r1 : r2;
                 String bal = slot == 0 ? b1 : b2;
-                StringBuilder s = new StringBuilder("联网卡 · ").append(name)
-                        .append("（卡").append(slot + 1).append("）");
-                if (!rem.isEmpty()) s.append(" 剩余 ").append(rem);
-                if (!bal.isEmpty()) s.append(" ｜ 话费 ").append(bal).append(" 元");
-                return s.toString();
+                StringBuilder s = new StringBuilder();
+                if (!name.isEmpty()) s.append(name);
+                if (!rem.isEmpty()) s.append(s.length() > 0 ? " 剩余 " : "剩余 ").append(rem);
+                if (!bal.isEmpty()) s.append(s.length() > 0 ? " ｜ 话费 " : "话费 ").append(bal).append(" 元");
+                String out = s.toString().trim();
+                return out.isEmpty() ? "剩余 " + (slot == 0 ? r1 : r2) : out;
             }
 
             // 无法确定槽位：显示两卡摘要
-            StringBuilder s = new StringBuilder("联网卡：");
-            if (carrier != null && !carrier.isEmpty()) s.append(carrier).append("  ");
-            s.append(c1.isEmpty() ? "卡1" : c1).append(" 剩 ").append(r1.isEmpty() ? "--" : r1);
-            s.append(" ／ ").append(c2.isEmpty() ? "卡2" : c2).append(" 剩 ").append(r2.isEmpty() ? "--" : r2);
-            return s.toString();
+            StringBuilder s = new StringBuilder();
+            if (!c1.isEmpty()) s.append(c1).append(" 剩 ").append(r1.isEmpty() ? "--" : r1);
+            if (!c2.isEmpty()) s.append(s.length() > 0 ? " ／ " : "").append(c2).append(" 剩 ").append(r2.isEmpty() ? "--" : r2);
+            return s.toString().trim();
         } catch (Throwable t) {
-            return "联网卡：读取失败";
+            return "读取失败";
         }
     }
 
