@@ -225,6 +225,10 @@ final class UnicomApi {
                 BalbarWidget.updateAll(ctx);   // 刷新桌面小组件
             } catch (Throwable ignored) {
             }
+            try {
+                KeepAlive.updateNotif(ctx);   // 刷新常驻通知里的联网卡信息
+            } catch (Throwable ignored) {
+            }
             sp.edit().putString(K_LAST, String.valueOf(System.currentTimeMillis()))
                     .putString(K_MSG, "话费 " + fee + " ｜ 流量 " + flow)
                     .putBoolean(Common.KEY_API_OK, true)
