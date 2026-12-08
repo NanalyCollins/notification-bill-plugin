@@ -1,5 +1,6 @@
 package io.github.collins.balbar;
 
+import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -77,6 +78,13 @@ final class Bar {
             @Override
             public void run() {
                 ensureContext();
+                try {
+                    if (sApp != null) {
+                        NotificationManager nm = (NotificationManager) sApp.getSystemService(Context.NOTIFICATION_SERVICE);
+                        if (nm != null) nm.cancel(1);   // 清掉历史误发的 SystemUI「话费状态栏」通知
+                    }
+                } catch (Throwable t) {
+                }
                 try {
                     if (sApp != null) UnicomApi.schedule(sApp);
                 } catch (Throwable t) {
