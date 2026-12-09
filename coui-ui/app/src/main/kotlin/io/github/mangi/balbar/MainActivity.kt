@@ -601,7 +601,6 @@ private fun OverviewTab(
                 if (i > 0) RowDivider()
                 Item(
                     icon = { VIcon(CouiIcons.Filled.Phone) },
-                    summary = { T("$name（本机未插入）", CouiTextKind.ItemSummary) },
                     trailing = { T(listOfNotNull(rem.takeIf { it.isNotEmpty() }?.let { "剩余 $it" }, bal.takeIf { it.isNotEmpty() }?.let { "话费 $it 元" }).joinToString(" ｜ "), CouiTextKind.ItemValue) },
                 ) { T(name) }
             }
