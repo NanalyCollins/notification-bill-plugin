@@ -40,12 +40,13 @@ final class CarrierAuto {
         if (ops.contains("移动")) others.add(CMCC);
         if (ops.contains("电信")) others.add(CTCC);
 
-        boolean anySim = !ops.isEmpty();
-        if (!anySim) {
-            // 识别不到 SIM：按已安装 App 兜底（联通单独 cookie，其余一起读）
-            hasUnicom = installed(ctx, UNICOM);
-            for (String p : new String[]{CBN, CMCC, CTCC}) if (installed(ctx, p)) others.add(p);
+        // 除了插卡的运营商，若还装了别的营业厅（本机没插它的卡），也一并读：
+        // BalbarA11y 会把这种「没插卡」的读数存进 KEY_NO_SIM_APPS，只在模块内显示，不占卡槽。
+        for (String p : new String[]{CBN, CMCC, CTCC}) {
+            if (installed(ctx, p)) others.add(p);
         }
+        if (ops.isEmpty() && installed(ctx, UNICOM)) hasUnicom = true;
+        try { pruneNoSim(ctx, ops); } catch (Throwable ignored) {}
 
         // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)时才跳转联通重取 Cookie，成功即关
         if (hasUnicom && installed(ctx, UNICOM)) {
@@ -94,6 +95,30 @@ final class CarrierAuto {
         try {
             StatsStore.recordFromPrefs(ctx);
         } catch (Throwable t) {
+        }
+    }
+
+    /**
+     * 已插卡运营商的「未插卡 App」记录要清掉（避免插卡后仍重复显示一份）。
+     */
+    static void pruneNoSim(Context ctx, Set<String> ops) {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+        String raw = sp.getString(Common.KEY_NO_SIM_APPS, "");
+        if (raw == null || raw.trim().isEmpty()) return;
+        StringBuilder sb = new StringBuilder();
+        for (String l : raw.split("\n")) {
+            if (l.trim().isEmpty()) continue;
+            String[] f = l.split("\\|");
+            String name = f.length > 0 ? f[0] : "";
+            boolean inserted = false;
+            for (String op : ops) if (!op.isEmpty() && (name.contains(op) || op.contains(name))) inserted = true;
+            if (inserted) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(l);
+        }
+        if (!sb.toString().equals(raw)) {
+            sp.edit().putString(Common.KEY_NO_SIM_APPS, sb.toString()).apply();
+            Log.i(TAG, "pruneNoSim -> " + sb);
         }
     }
 

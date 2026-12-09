@@ -128,7 +128,10 @@ public class BalbarA11y extends AccessibilityService {
 
         Matcher b = BALANCE.matcher(text);
         int slot = slotOf(pkg);
-        if (slot < 0) {           // 没有这张卡：不读、不覆盖
+        boolean noSim = slot < 0;   // 本机没插这张卡
+        if (noSim) {
+            // 没插卡但装了营业厅：数据不写卡槽，单独存到「未插卡 App」区，供模块内显示
+            parseNoSim(pkg, carrierName(pkg), text);
             return;
         }
         e.putString(slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2, carrierName(pkg));
@@ -191,6 +194,45 @@ public class BalbarA11y extends AccessibilityService {
      * 这个营业厅对应的卡槽：按当前 SIM 的运营商名匹配；读不到订阅信息时用兜底表。
      * 返回 -1 表示当前没有该运营商的卡（这时不解析，避免把数据写到错的卡上）。
      */
+    /**
+     * 本机未插该运营商的卡，但装了它的营业厅：把读到的余额/流量存到 KEY_NO_SIM_APPS（不占用卡槽）。
+     * 存储格式：每行「运营商名|剩余|话费」，重复运营商覆盖原行。
+     */
+    private void parseNoSim(String pkg, String name, String text) {
+        SharedPreferences sp = getSharedPreferences(Common.PREFS, MODE_PRIVATE);
+        String bal = "";
+        String rem = "";
+        if (CMCC.equals(pkg)) {
+            String norm = text.replace('\n', '|');
+            Matcher mb = CMCC_BAL.matcher(norm);
+            if (mb.find()) bal = mb.group(1);
+            Matcher mf = CMCC_FLOW.matcher(norm);
+            if (mf.find()) rem = mf.group(1) + mf.group(2).toUpperCase();
+        } else {
+            Matcher mb = BALANCE.matcher(text);
+            if (mb.find()) bal = mb.group(1);
+            Matcher mr = REMAIN_DATA.matcher(text);
+            if (mr.find()) rem = mr.group(1) + mr.group(2).toUpperCase();
+        }
+        if (bal.isEmpty() && rem.isEmpty()) {
+            log("no-sim " + pkg + " no data");
+            return;
+        }
+        String key = name.isEmpty() ? pkg : name;
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        String old = sp.getString(Common.KEY_NO_SIM_APPS, "");
+        if (old != null && !old.trim().isEmpty()) {
+            for (String l : old.split("\n")) if (!l.trim().isEmpty() && !l.startsWith(key + "|")) lines.add(l);
+        }
+        lines.add(key + "|" + rem + "|" + bal + "|" + System.currentTimeMillis());
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) { if (sb.length() > 0) sb.append('\n'); sb.append(l); }
+        sp.edit().putString(Common.KEY_NO_SIM_APPS, sb.toString()).apply();
+        log("no-sim " + pkg + " remain=" + rem + " balance=" + bal);
+        push();
+        if (!UNICOM.equals(pkg)) closeApp(pkg);
+    }
+
     /** 营业厅 App -> 运营商显示名（用于设置页标注「卡1 · 中国联通」）。 */
     private String carrierName(String pkg) {
         if (UNICOM.equals(pkg)) return "中国联通";

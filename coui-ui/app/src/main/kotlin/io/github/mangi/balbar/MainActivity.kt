@@ -148,6 +148,7 @@ data class UiState(
     val cloudMachine: String,
     val flowPkgs: String,
     val star: String,
+    val noSimApps: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -179,6 +180,7 @@ private fun readState(ctx: Context): UiState {
         cloudMachine = g(Common.KEY_CLOUD_MACHINE, ""),
         flowPkgs = g(Common.KEY_FLOW_PKGS, ""),
         star = g(Common.KEY_STAR, ""),
+        noSimApps = g(Common.KEY_NO_SIM_APPS, ""),
     )
 }
 
@@ -584,6 +586,24 @@ private fun OverviewTab(
                     summary = { T(label, CouiTextKind.ItemSummary) },
                     trailing = { T(value, CouiTextKind.ItemValue) },
                 ) { T(label) }
+            }
+        }
+    }
+
+    // 本机没插卡、但装了对应营业厅 App 的运营商（数据来自无障碍读屏，不占卡槽）
+    val noSimRows = state.noSimApps.split("\n").mapNotNull { line ->
+        val f = line.split("|")
+        if (f.size < 3) null else Triple(f[0], f.getOrElse(1) { "" }, f.getOrElse(2) { "" })
+    }.filter { it.first.isNotBlank() }
+    if (noSimRows.isNotEmpty()) {
+        Group(title = "未插卡运营商", footer = "本机未插入这些卡，数据仅在本模块内显示（不并入通知栏/统计）") {
+            noSimRows.forEachIndexed { i, (name, rem, bal) ->
+                if (i > 0) RowDivider()
+                Item(
+                    icon = { VIcon(CouiIcons.Filled.Phone) },
+                    summary = { T("$name（本机未插入）", CouiTextKind.ItemSummary) },
+                    trailing = { T(listOfNotNull(rem.takeIf { it.isNotEmpty() }?.let { "剩余 $it" }, bal.takeIf { it.isNotEmpty() }?.let { "话费 $it 元" }).joinToString(" ｜ "), CouiTextKind.ItemValue) },
+                ) { T(name) }
             }
         }
     }
