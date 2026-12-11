@@ -28,6 +28,30 @@ final class CarrierAuto {
     static final String CMCC = "com.greenpoint.android.mc10086.activity";
     static final String CTCC = "com.ct.client";
 
+    /** 本模块自己拉起的营业厅包 -> 时间戳；只有这些才允许读完后自动关闭，用户手动打开的不关。 */
+    static final java.util.concurrent.ConcurrentHashMap<String, Long> SELF_LAUNCH =
+            new java.util.concurrent.ConcurrentHashMap<String, Long>();
+
+    /** 模块拉起后多久内算「自己拉起」（毫秒）。 */
+    static final long SELF_WINDOW_MS = 90000L;
+
+    static void markSelf(String pkg) {
+        if (pkg != null) SELF_LAUNCH.put(pkg, System.currentTimeMillis());
+    }
+
+    /** 该 App 是否是本模块刚刚拉起的（用于决定读完后要不要自动关闭）。 */
+    static boolean isSelfLaunched(String pkg) {
+        Long t = SELF_LAUNCH.get(pkg);
+        if (t == null) return false;
+        long age = System.currentTimeMillis() - t;
+        if (age > SELF_WINDOW_MS) { SELF_LAUNCH.remove(pkg); return false; }
+        return true;
+    }
+
+    static void clearSelf(String pkg) {
+        if (pkg != null) SELF_LAUNCH.remove(pkg);
+    }
+
     private CarrierAuto() {
     }
 
@@ -199,12 +223,14 @@ final class CarrierAuto {
             } catch (Throwable t) {
                 try { p.destroy(); } catch (Throwable t2) {}
             }
-            Log.i(TAG, "launch " + pkg);
+            markSelf(pkg);
+            Log.i(TAG, "launch " + pkg + " (self)");
         } catch (Throwable t) {
         }
     }
 
     static void kill(String pkg) {
+        clearSelf(pkg);
         try {
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + pkg});
             try {

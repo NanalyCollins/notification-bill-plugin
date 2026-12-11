@@ -273,6 +273,11 @@ public class BalbarA11y extends AccessibilityService {
 
     /** 读到非联通运营商数据后，稍等再强制关闭该营业厅 App（自动读→关）。 */
     private void closeApp(final String pkg) {
+        // 只关闭「本模块自己拉起」的营业厅；用户从桌面自己打开的不要关
+        if (!CarrierAuto.isSelfLaunched(pkg)) {
+            log("keep " + pkg + " (user launched)");
+            return;
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
