@@ -99,6 +99,11 @@ final class CarrierAuto {
         // 其它运营商：拉起 → 等无障碍读出 → 关闭
         for (String p : others) {
             if (p.equals(UNICOM) || !installed(ctx, p)) continue;
+            if (CMCC.equals(p)) {
+                try {
+                    if (CmccWeb.sync(ctx)) { Log.i(TAG, "cmcc via web api (no app launch)"); continue; }
+                } catch (Throwable t) { Log.w(TAG, "cmcc web", t); }
+            }
             if (CBN.equals(p)) {
                 // 广电优先走小程序接口（已登录 session 时无需拉起 App）
                 try {

@@ -1,0 +1,253 @@
+package io.github.collins.balbar;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * 移动网页端接口（wx.10086.cn）。
+ * 逆向自 app.js / signin.js：
+ *  - AES-CBC/PKCS7(hex) 加解密，key=1234123412ABCDEF iv=ABCDEF1234123412
+ *  - 发送短信码：POST /website/bind/sendMsg  (telephone=AES(phone), riskToken)
+ *  - 登录：POST /website/bind/bindAccount/new (telephone/password 均 AES 后 hex，pwdType=02)
+ *  - 余量：POST /website/uniApi/getNewMarginInfo?t=ms  -> hex 密文 -> AES 解密 JSON
+ */
+final class CmccWeb {
+    static final String TAG = "BalBarCmcc";
+    static final String BASE = "https://wx.10086.cn";
+    static final String API_SEND = "/website/bind/sendMsg";
+    static final String API_LOGIN = "/website/bind/bindAccount/new";
+    static final String API_MARGIN = "/website/uniApi/getNewMarginInfo";
+    static final String API_PAGE = "/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id=";
+    static final String KEY = "1234123412ABCDEF";
+    static final String IV = "ABCDEF1234123412";
+    static final String REQ_TMP = "2025080702";
+    static final String LRSBH = "ZS93dUFVa2kzaEpQSjM0SG55MUFDdz09";
+    static final String UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36";
+
+    private CmccWeb() {}
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ---------- AES / hex / md5 ----------
+    private static byte[] fromHex(String s) {
+        int n = s.length() / 2;
+        byte[] b = new byte[n];
+        for (int i = 0; i < n; i++) b[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+        return b;
+    }
+
+    private static String toHex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02X", x));
+        return sb.toString();
+    }
+
+    static String enc(String plain) {
+        try {
+            Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(KEY.getBytes("UTF-8"), "AES"),
+                    new IvParameterSpec(IV.getBytes("UTF-8")));
+            return toHex(c.doFinal(plain.getBytes("UTF-8")));
+        } catch (Throwable t) { Log.w(TAG, "enc", t); return plain; }
+    }
+
+    static String dec(String hexStr) {
+        try {
+            Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(KEY.getBytes("UTF-8"), "AES"),
+                    new IvParameterSpec(IV.getBytes("UTF-8")));
+            return new String(c.doFinal(fromHex(hexStr.trim())), "UTF-8");
+        } catch (Throwable t) { Log.w(TAG, "dec", t); return ""; }
+    }
+
+    private static String randUuid() {
+        StringBuilder sb = new StringBuilder();
+        String hex = "0123456789abcdef";
+        for (int i = 0; i < 32; i++) sb.append(hex.charAt((int) (Math.random() * 16)));
+        return sb.toString();
+    }
+
+    private static String fetchCsrf(String cookie) {
+        try {
+            String h = req("GET", API_PAGE, null, null, cookie, null, null);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("csrf\\s*=\\s*'([^']+)'").matcher(h);
+            if (m.find()) return m.group(1);
+        } catch (Throwable t) { Log.w(TAG, "csrf", t); }
+        return "";
+    }
+
+    private static String risk(String cookie) {
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("riskToken=([^;]+)").matcher(cookie);
+            if (m.find()) return m.group(1);
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    /** 通用请求：返回 (status, body, setCookie) 用 StringBuilder[3] 传回 */
+    private static String req(String method, String path, String body, String ctype,
+                              String cookie, String csrf, StringBuilder setCookieOut) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
+        c.setRequestMethod(method);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Referer", BASE + API_PAGE);
+        c.setRequestProperty("Origin", BASE);
+        if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+        if (csrf != null && !csrf.isEmpty()) {
+            c.setRequestProperty("csrf-token", csrf);
+            c.setRequestProperty("reqTmp", REQ_TMP);
+            c.setRequestProperty("Lrsbhbg8", LRSBH);
+            c.setRequestProperty("e76ccba5165fa9b4966ad82a0088e520", randUuid());
+        }
+        if (body != null) {
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", ctype);
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+        }
+        int code = c.getResponseCode();
+        if (setCookieOut != null) {
+            java.util.Map<String, java.util.List<String>> hs = c.getHeaderFields();
+            for (java.util.Map.Entry<String, java.util.List<String>> e : hs.entrySet()) {
+                if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie")) {
+                    for (String v : e.getValue()) setCookieOut.append(v).append(';');
+                }
+            }
+        }
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        if (in != null) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+        }
+        return bo.toString("UTF-8");
+    }
+
+    /** 发送短信验证码（需要已保存的 cookie：含 riskToken）。成功返回 true。 */
+    static boolean sendCode(Context ctx, String phone) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            String csrf = fetchCsrf(cookie);
+            String r = risk(cookie);
+            String body = "telephone=" + URLEncoder.encode(enc(phone), "UTF-8")
+                    + "&riskToken=" + URLEncoder.encode(r, "UTF-8");
+            String resp = req("POST", API_SEND, body, "application/x-www-form-urlencoded", cookie, csrf, null);
+            String dec = dec(resp.trim());
+            Log.i(TAG, "sendCode => " + dec);
+            return dec.contains("\"status\":\"0\"") || dec.contains("短信下发成功");
+        } catch (Throwable t) { Log.w(TAG, "sendCode", t); return false; }
+    }
+
+    /** 提交验证码登录：成功后把拿到的新 Cookie 存进 prefs。 */
+    static boolean login(Context ctx, String phone, String code) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            String csrf = fetchCsrf(cookie);
+            String r = risk(cookie);
+            String json = "{"
+                    + "\"telephone\":\"" + enc(phone) + "\","
+                    + "\"password\":\"" + enc(code) + "\","
+                    + "\"pwdType\":\"02\","
+                    + "\"checkCtrol\":1,"
+                    + "\"bindSource\":\"\","
+                    + "\"sourcePage\":\"WMH_登录\","
+                    + "\"ys\":\"2136959FW5611000001\","
+                    + "\"ysTitle\":\"\","
+                    + "\"constId\":\"" + r + "\""
+                    + "}";
+            StringBuilder sc = new StringBuilder();
+            String resp = req("POST", API_LOGIN, json, "application/json", cookie, csrf, sc);
+            Log.i(TAG, "login resp=" + resp.substring(0, Math.min(200, resp.length())));
+            if (sc.length() > 0) {
+                sp.edit().putString(Common.KEY_CMCC_COOKIE, mergeCookie(cookie, sc.toString())).apply();
+                Log.i(TAG, "set-cookie captured len=" + sc.length());
+            }
+            return resp != null && (resp.contains("000000") || resp.contains("L60006") || resp.contains("成功"));
+        } catch (Throwable t) { Log.w(TAG, "login", t); return false; }
+    }
+
+    private static String mergeCookie(String old, String sc) {
+        String[] parts = sc.split(";");
+        StringBuilder sb = new StringBuilder();
+        java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
+        for (String kv : (old == null ? "" : old).split(";")) {
+            String[] a = kv.trim().split("=", 2);
+            if (a.length == 2) m.put(a[0], a[1]);
+        }
+        for (String p : parts) {
+            String[] a = p.trim().split("=", 2);
+            if (a.length == 2 && !a[0].toLowerCase().contains("path") && !a[0].toLowerCase().contains("expires")) m.put(a[0], a[1]);
+        }
+        for (java.util.Map.Entry<String, String> e : m.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true。 */
+    static boolean sync(Context ctx) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            if (cookie.isEmpty()) return false;
+            String csrf = fetchCsrf(cookie);
+            String path = API_MARGIN + "?t=" + System.currentTimeMillis();
+            String resp = req("POST", path, "{}", "application/json", cookie, csrf, null);
+            String json = dec(resp.trim());
+            if (json.isEmpty()) { Log.w(TAG, "empty dec; raw head=" + resp.substring(0, Math.min(60, resp.length()))); return false; }
+            Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));
+            String flow = grab(json, "planRemian", "remainNum");
+            String flowSum = grab(json, "planRemian", "sumNum");
+            String voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
+            sp.edit().putString(Common.KEY_CMCC_REMAIN, flow)
+                    .putString(Common.KEY_CMCC_BALANCE, flowSum)
+                    .putString(Common.KEY_CMCC_LAST, String.valueOf(System.currentTimeMillis()))
+                    .putBoolean(Common.KEY_CMCC_OK, true).apply();
+            Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
+            return true;
+        } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }
+    }
+
+    /** 极简 JSON 取值：找包含给定 key 的对象里的字段（逐层定位）。 */
+    private static String grab(String json, String... path) {
+        try {
+            int from = 0;
+            for (int i = 0; i < path.length - 1; i++) {
+                int p = json.indexOf("\"" + path[i] + "\"", from);
+                if (p < 0) return "";
+                from = p + 1;
+            }
+            int p = json.indexOf("\"" + path[path.length - 1] + "\"", from);
+            if (p < 0) return "";
+            int q = json.indexOf(':', p);
+            int s = q + 1;
+            while (s < json.length() && (json.charAt(s) == ' ' || json.charAt(s) == '"')) s++;
+            int e = s;
+            while (e < json.length() && "\",}".indexOf(json.charAt(e)) < 0) e++;
+            return json.substring(s, e).trim();
+        } catch (Throwable t) { return ""; }
+    }
+}

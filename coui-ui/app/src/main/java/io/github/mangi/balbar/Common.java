@@ -119,6 +119,12 @@ final class Common {
     static final String KEY_CBN_VOICE = "cbn_voice";
     static final String KEY_CBN_PACK = "cbn_pack";
     static final String KEY_CBN_PKGS = "cbn_pkgs";
+    /** 移动网页端（wx.10086.cn）：cookie/余量/状态。 */
+    static final String KEY_CMCC_COOKIE = "cmcc_cookie";
+    static final String KEY_CMCC_REMAIN = "cmcc_remain";
+    static final String KEY_CMCC_BALANCE = "cmcc_balance";
+    static final String KEY_CMCC_LAST = "cmcc_last";
+    static final String KEY_CMCC_OK = "cmcc_ok";
 
     private Common() {
     }
