@@ -978,6 +978,69 @@ private fun SettingsTab(
     }
     RowDivider()
 
+    var cmccPhone by remember { mutableStateOf("") }
+    var cmccCode by remember { mutableStateOf("") }
+    var cmccCookie by remember { mutableStateOf("") }
+    Group(title = "移动网页登录", footer = "wx.10086.cn 登录态：短信验证码登录或直接粘贴 Cookie") {
+        Item(icon = { VIcon(CouiIcons.Filled.Phone) }) {
+            TextField(value = cmccPhone, onValueChange = { cmccPhone = it }, title = "移动手机号", placeholder = "138...")
+        }
+        RowDivider()
+        Item(icon = { VIcon(CouiIcons.Filled.ShieldKey) }) {
+            TextField(value = cmccCode, onValueChange = { cmccCode = it }, title = "短信验证码", placeholder = "6 位")
+        }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Phone) },
+            summary = { T("需已有 Cookie（含 riskToken）", CouiTextKind.ItemSummary) },
+            onClick = {
+                val p = cmccPhone.trim()
+                Thread {
+                    val ok = CmccWeb.sendCode(ctx, p)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(ctx, if (ok) "移动验证码已发送" else "发送失败(可能被限流)", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            },
+        ) { T("发送移动验证码") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+            summary = { T("提交验证码并拉取移动余量", CouiTextKind.ItemSummary) },
+            onClick = {
+                val p = cmccPhone.trim(); val c = cmccCode.trim()
+                Thread {
+                    val ok = CmccWeb.login(ctx, p, c) && CmccWeb.sync(ctx)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(ctx, if (ok) "移动登录成功" else "登录失败", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            },
+        ) { T("移动登录并刷新") }
+        RowDivider()
+        Item(icon = { VIcon(CouiIcons.Filled.ShieldKey) }) {
+            TextField(value = cmccCookie, onValueChange = { cmccCookie = it }, title = "移动 Cookie（粘贴）", placeholder = "d.sid=...; riskToken=...")
+        }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.CloudData) },
+            summary = { T("保存粘贴的 Cookie 并立即拉一次", CouiTextKind.ItemSummary) },
+            onClick = {
+                val ck = cmccCookie.trim()
+                if (ck.isNotEmpty()) {
+                    ctx.getSharedPreferences(Common.PREFS, android.content.Context.MODE_PRIVATE).edit().putString(Common.KEY_CMCC_COOKIE, ck).apply()
+                    Thread {
+                        val ok = CmccWeb.sync(ctx)
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(ctx, if (ok) "移动数据已刷新" else "拉取失败", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.start()
+                }
+            },
+        ) { T("保存 Cookie 并刷新") }
+    }
+    RowDivider()
+
     Group(title = "关于", footer = "通知栏话费插件 · LSPosed 模块") {
         Item(
             icon = { VIcon(CouiIcons.Filled.SafeBox) },
