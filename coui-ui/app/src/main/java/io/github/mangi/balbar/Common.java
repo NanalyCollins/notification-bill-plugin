@@ -118,6 +118,7 @@ final class Common {
     static final String KEY_CBN_PCT = "cbn_pct";
     static final String KEY_CBN_VOICE = "cbn_voice";
     static final String KEY_CBN_PACK = "cbn_pack";
+    static final String KEY_CBN_PKGS = "cbn_pkgs";
 
     private Common() {
     }

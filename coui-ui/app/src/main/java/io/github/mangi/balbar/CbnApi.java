@@ -272,6 +272,49 @@ final class CbnApi {
         }
     }
 
+    /** 逐包明细：/busi/qryUserRes → userResList（itemTypeCode=3 流量）：discntName|已用GB/总量GB|百分比 */
+    static String fetchPkgs(Context ctx, SharedPreferences sp, String sid) {
+        try {
+            String phone = sp.getString(Common.KEY_CBN_PHONE, "");
+            if (phone == null || phone.isEmpty()) return null;
+            Map<String, Object> p = new TreeMap<String, Object>();
+            p.put("channelId", CHANNEL);
+            p.put("sessionId", sid);
+            p.put("accessNum", phone);
+            String r = post("/busi/qryUserRes", p, sid);
+            org.json.JSONObject root = new org.json.JSONObject(r);
+            org.json.JSONObject data = root.optJSONObject("data");
+            if (data == null) return null;
+            org.json.JSONObject bean = data.optJSONObject("intfResultBean");
+            if (bean == null) return null;
+            org.json.JSONArray arr = bean.optJSONArray("userResList");
+            if (arr == null) return null;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (!"3".equals(o.optString("itemTypeCode", ""))) continue;
+                String name = o.optString("discntName", "");
+                if (name.isEmpty()) continue;
+                double total = num(o.optString("highFee", "0")) / 1048576.0;
+                double used = num(o.optString("addupValue", "0")) / 1048576.0;
+                if (total <= 0) continue;
+                int pct = (int) Math.round(used * 100 / total);
+                String line = name + "|" + String.format(java.util.Locale.US, "%.2fG / %.2fG", used, total) + "|" + pct + "%";
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(line);
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchPkgs fail", t);
+            return null;
+        }
+    }
+
+    private static double num(String v) {
+        try { return Double.parseDouble(v); } catch (Throwable t) { return 0; }
+    }
+
     /** 用已存 session 拉广电余量；成功写入 卡2（广电）并推送。 */
     static boolean sync(Context ctx) {
         SharedPreferences sp = prefs(ctx);
@@ -321,6 +364,10 @@ final class CbnApi {
             if (!pctTxt.isEmpty()) ed.putString(Common.KEY_CBN_PCT, pctTxt);
             if (voice != null) ed.putString(Common.KEY_CBN_VOICE, voice);
             if (pack != null) ed.putString(Common.KEY_CBN_PACK, pack);
+            try {
+                String pk = fetchPkgs(ctx, sp, sid);
+                if (pk != null && !pk.isEmpty()) ed.putString(Common.KEY_CBN_PKGS, pk);
+            } catch (Throwable ignored) {}
             ed.apply();
             try { StatsStore.add(ctx, "广电", StatsStore.num(rem), StatsStore.num(bal)); } catch (Throwable ignored) {}
             try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}

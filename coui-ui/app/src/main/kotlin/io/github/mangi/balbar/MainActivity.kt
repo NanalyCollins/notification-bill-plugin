@@ -156,6 +156,7 @@ data class UiState(
     val cbnPct: String,
     val cbnVoice: String,
     val cbnPack: String,
+    val cbnPkgs: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -195,6 +196,7 @@ private fun readState(ctx: Context): UiState {
         cbnPct = g(Common.KEY_CBN_PCT, ""),
         cbnVoice = g(Common.KEY_CBN_VOICE, ""),
         cbnPack = g(Common.KEY_CBN_PACK, ""),
+        cbnPkgs = g(Common.KEY_CBN_PKGS, ""),
     )
 }
 
@@ -629,6 +631,16 @@ private fun OverviewTab(
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnUsed + " (" + state.cbnPct + ")", CouiTextKind.ItemValue) }) { T("已用") }
             RowDivider()
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnTotal, CouiTextKind.ItemValue) }) { T("总量") }
+            val pkgs = state.cbnPkgs.split("\n").filter { it.isNotBlank() }
+            pkgs.forEach { line ->
+                val seg = line.split("|")
+                RowDivider()
+                Item(
+                    icon = { VIcon(CouiIcons.Filled.CloudData) },
+                    summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
+                    trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
+                ) { T(seg.getOrElse(0) { "" }) }
+            }
         }
         if (state.cbnVoice.isNotEmpty()) {
             Group(title = "广电其它信息") {
