@@ -1,0 +1,255 @@
+package io.github.collins.balbar;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import javax.crypto.Cipher;
+
+/**
+ * 广电（中国广电）小程序接口客户端。
+ * 逆向自微信小程序包：网关 https://wx.10099.com.cn/contact-web/api
+ * 签名：参数含 timestamp/v=w0050，按 key 排序拼 k=v&... 取 md5 → 请求头 Access
+ * 请求体：{"data": base64(RSA_PKCS1v15(encodeURIComponent(json)))}
+ * 登录：/login/getVerifyCode → /login/gwLogin → sessionId；查询：/busi/qryUserInfo
+ */
+final class CbnApi {
+    static final String TAG = "BalBarCbn";
+    static final String BASE = "https://wx.10099.com.cn/contact-web/api";
+    static final String CHANNEL = "cd_20220516_173041";
+    static final String PUB =
+        "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4QJmWsYFtBbd/yoySbBAy7pBbfrgHr2SGSOGoBukd65IUqQ9uWhvzCN9r0nWESIXWW6FR2A5adHUFFeETucXGjU61BZxbLLf0ARL4F1NkkFMUF/D3GMY401+6TK8jVMxy4vLb6EKzlyZaI8jKBJ9jh0HMli6U7JHydsXstGRUnyx8Mu11bJ3+ZMUcKe51Zi+85Ez756EdZhGTXSY7pUAvh8/0Fea6mtsOs9OLMHbGMKAOE0alN1QdfqE3QMKgB58MVwlPY7uljelSocjNxCIS58CLvu1iWFrLvsCp8t3DavyA1OD/PPcXRrNLYZgzG5304/LAqfurOpU35AaB5tOnwIDAQAB";
+
+    private CbnApi() {}
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static String dstr(Map<String, Object> m, boolean nested) {
+        if (m == null) return "";
+        List<String> keys = new ArrayList<String>(m.keySet());
+        Collections.sort(keys);
+        StringBuilder sb = new StringBuilder();
+        for (String k : keys) {
+            Object v = m.get(k);
+            if (v == null) continue;
+            if (v instanceof Map && !nested) {
+                if (sb.length() > 0) sb.append('&');
+                sb.append(k).append('=').append(dstr((Map<String, Object>) v, true));
+            } else if (!(v instanceof Map) && !(v instanceof List) && !String.valueOf(v).isEmpty()) {
+                if (sb.length() > 0) sb.append('&');
+                sb.append(k).append('=').append(String.valueOf(v));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String md5(String s) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable t) { return ""; }
+    }
+
+    private static String b64(byte[] b) {
+        return android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
+    }
+
+    private static byte[] unb64(String s) {
+        return android.util.Base64.decode(s, android.util.Base64.DEFAULT);
+    }
+
+    /** 对应小程序 encryptLong：按 244 字符分段 RSA 加密后拼接（JS 是 hex 拼接再 base64，等价于字节拼接）。 */
+    private static String rsa(String plain) throws Exception {
+        PublicKey key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(unb64(PUB)));
+        Cipher c = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        c.init(Cipher.ENCRYPT_MODE, key);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int max = 244;
+        for (int i = 0; i < plain.length(); i += max) {
+            int end = Math.min(plain.length(), i + max);
+            out.write(c.doFinal(plain.substring(i, end).getBytes("UTF-8")));
+            c.init(Cipher.ENCRYPT_MODE, key);
+        }
+        return b64(out.toByteArray());
+    }
+
+    /** 宽松 JSON 取值（不用 org.json 以避开 stub） */
+    private static String jsonStr(String s, String key) {
+        if (s == null) return null;
+        int i = s.indexOf("\"" + key + "\"");
+        if (i < 0) return null;
+        i = s.indexOf(':', i + key.length() + 2);
+        if (i < 0) return null;
+        i++;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+        if (i >= s.length()) return null;
+        if (s.charAt(i) == '\"') {
+            int j = s.indexOf('\"', i + 1);
+            return j < 0 ? null : s.substring(i + 1, j);
+        }
+        int j = i;
+        while (j < s.length() && ",}".indexOf(s.charAt(j)) < 0) j++;
+        return s.substring(i, j).trim();
+    }
+
+    private static String post(String path, Map<String, Object> params, String session) throws Exception {
+        Map<String, Object> p = new TreeMap<String, Object>(params);
+        p.put("timestamp", String.valueOf(System.currentTimeMillis()));
+        p.put("v", "w0050");
+        String access = md5(dstr(p, false));
+        String body;
+        if (path.contains("/insert") || path.contains("/getChannelInfo")) {
+            StringBuilder sb = new StringBuilder("{");
+            for (Iterator<Map.Entry<String, Object>> it = p.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Object> e = it.next();
+                if (sb.length() > 1) sb.append(',');
+                sb.append('"').append(e.getKey()).append("\":\"").append(e.getValue()).append('"');
+            }
+            body = sb.append('}').toString();
+        } else {
+            StringBuilder js = new StringBuilder("{");
+            for (Iterator<Map.Entry<String, Object>> it = p.entrySet().iterator(); it.hasNext(); ) {
+                Map.Entry<String, Object> e = it.next();
+                if (js.length() > 1) js.append(',');
+                js.append('"').append(e.getKey()).append("\":\"").append(e.getValue()).append('"');
+            }
+            js.append('}');
+            // encodeURIComponent：保留 !'()*-._~ 和字母数字
+            String enc = URLEncoderCompat(js.toString());
+            body = "{\"data\":\"" + rsa(enc) + "\"}";
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Access", access);
+        if (session != null && !session.isEmpty()) c.setRequestProperty("Session", session);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 MicroMessenger/8.0.50 miniProgram");
+        OutputStream os = c.getOutputStream();
+        os.write(body.getBytes("UTF-8"));
+        os.close();
+        InputStream in = c.getInputStream();
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    private static String URLEncoderCompat(String s) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        byte[] b = s.getBytes("UTF-8");
+        for (byte x : b) {
+            int c = x & 0xff;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || "!'()*-._~".indexOf(c) >= 0) {
+                sb.append((char) c);
+            } else {
+                sb.append(String.format("%%%02X", c));
+            }
+        }
+        return sb.toString();
+    }
+
+    static boolean sendCode(String phone) {
+        try {
+            Map<String, Object> p = new TreeMap<String, Object>();
+            p.put("recieveNum", phone);
+            p.put("channelId", CHANNEL);
+            p.put("type", "1");
+            String r = post("/login/getVerifyCode", p, null);
+            Log.i(TAG, "sendCode " + r);
+            return r.contains("\"status\":\"000000\"");
+        } catch (Throwable t) {
+            Log.w(TAG, "sendCode fail", t);
+            return false;
+        }
+    }
+
+    static boolean login(Context ctx, String phone, String code) {
+        try {
+            Map<String, Object> p = new TreeMap<String, Object>();
+            p.put("loginPhone", phone);
+            p.put("loginPassWord", code);
+            p.put("channelId", CHANNEL);
+            p.put("loginType", "1");
+            p.put("channelType", "1");
+            String r = post("/login/gwLogin", p, null);
+            String sid = jsonStr(r, "sessionId");
+            Log.i(TAG, "login status=" + jsonStr(r, "status") + " sid=" + sid);
+            if (sid == null || sid.isEmpty()) return false;
+            prefs(ctx).edit().putString(Common.KEY_CBN_SESSION, sid).putString(Common.KEY_CBN_PHONE, phone).apply();
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "login fail", t);
+            return false;
+        }
+    }
+
+    /** 用已存 session 拉广电余量；成功写入 卡2（广电）并推送。 */
+    static boolean sync(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        String sid = sp.getString(Common.KEY_CBN_SESSION, "");
+        if (sid == null || sid.isEmpty()) return false;
+        try {
+            Map<String, Object> p = new TreeMap<String, Object>();
+            p.put("channelId", CHANNEL);
+            p.put("sessionId", sid);
+            String r = post("/busi/qryUserInfo", p, sid);
+            String bal = jsonStr(r, "finBalance");
+            String flow = jsonStr(r, "flow");
+            String pack = jsonStr(r, "packName");
+            if (bal == null || flow == null) {
+                Log.w(TAG, "qry no data: " + (r == null ? "" : r.substring(0, Math.min(200, r.length()))));
+                return false;
+            }
+            double gb = Double.parseDouble(flow) / 1048576.0;   // KB -> GB
+            String rem = String.format(java.util.Locale.US, "%.2fGB", gb);
+            SharedPreferences.Editor ed = sp.edit();
+            ed.putString(Common.KEY_BALANCE2, bal);
+            ed.putString(Common.KEY_REMAIN2, rem);
+            ed.putString(Common.KEY_CARRIER2, "中国广电");
+            ed.putString(Common.KEY_CBN_MSG, "话费 " + bal + " ｜ 流量 " + rem + (pack == null ? "" : " ｜ " + pack));
+            ed.apply();
+            try { StatsStore.add(ctx, "广电", StatsStore.num(rem), StatsStore.num(bal)); } catch (Throwable ignored) {}
+            try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}
+            try { KeepAlive.updateNotif(ctx); } catch (Throwable ignored) {}
+            try { Notify.check(ctx); } catch (Throwable ignored) {}
+            // 推给 SystemUI 更新面板
+            Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+            i.putExtra(Common.EXTRA_BALANCE2, bal);
+            i.putExtra(Common.EXTRA_REMAIN2, rem);
+            i.putExtra(Common.EXTRA_ENABLED, true);
+            ctx.sendBroadcast(i);
+            Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "sync fail", t);
+            return false;
+        }
+    }
+}

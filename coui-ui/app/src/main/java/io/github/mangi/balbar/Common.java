@@ -106,6 +106,11 @@ final class Common {
      *  存成多行：运营商=名称;剩余=xx;话费=xx，逐行一个运营商。 */
     static final String KEY_NO_SIM_APPS = "nosim_apps";
 
+    /** 广电小程序接口登录态：sessionId 与手机号（短信验证登录获得）。 */
+    static final String KEY_CBN_SESSION = "cbn_session";
+    static final String KEY_CBN_PHONE = "cbn_phone";
+    static final String KEY_CBN_MSG = "cbn_msg";
+
     private Common() {
     }
 }

@@ -99,6 +99,12 @@ final class CarrierAuto {
         // 其它运营商：拉起 → 等无障碍读出 → 关闭
         for (String p : others) {
             if (p.equals(UNICOM) || !installed(ctx, p)) continue;
+            if (CBN.equals(p)) {
+                // 广电优先走小程序接口（已登录 session 时无需拉起 App）
+                try {
+                    if (CbnApi.sync(ctx)) { Log.i(TAG, "cbn via api (no app launch)"); continue; }
+                } catch (Throwable t) { Log.w(TAG, "cbn api", t); }
+            }
             boolean wasRunning = running(p);
             long before = StatsStore.raw(ctx).length();
             String[] rot = Rot.snapshot();   // 拉起营业厅会解掉旋转锁，先记下

@@ -885,6 +885,47 @@ private fun SettingsTab(
     }
 
 
+    var cbnPhone by remember { mutableStateOf("") }
+    var cbnCode by remember { mutableStateOf("") }
+    Group(title = "广电接口登录", footer = "短信验证码登录后，广电余量走接口（不再依赖无障碍/拉起 App）") {
+        Item(icon = { VIcon(CouiIcons.Filled.Phone) }) {
+            TextField(value = cbnPhone, onValueChange = { cbnPhone = it }, title = "广电手机号", placeholder = "192...")
+        }
+        RowDivider()
+        Item(icon = { VIcon(CouiIcons.Filled.ShieldKey) }) {
+            TextField(value = cbnCode, onValueChange = { cbnCode = it }, title = "短信验证码", placeholder = "6 位")
+        }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.CloudData) },
+            summary = { T("把验证码发到上面的手机号", CouiTextKind.ItemSummary) },
+            onClick = {
+                val p = cbnPhone.trim()
+                Thread {
+                    val ok = CbnApi.sendCode(p)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(ctx, if (ok) "验证码已发送" else "发送失败", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            },
+        ) { T("发送验证码") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+            summary = { T("登录并立即拉取广电余量", CouiTextKind.ItemSummary) },
+            onClick = {
+                val p = cbnPhone.trim(); val c = cbnCode.trim()
+                Thread {
+                    val ok = CbnApi.login(ctx, p, c) && CbnApi.sync(ctx)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(ctx, if (ok) "登录成功，已刷新广电数据" else "登录失败", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            },
+        ) { T("登录并刷新") }
+    }
+    RowDivider()
+
     Group(title = "关于", footer = "通知栏话费插件 · LSPosed 模块") {
         Item(
             icon = { VIcon(CouiIcons.Filled.SafeBox) },
