@@ -276,7 +276,10 @@ final class CbnApi {
     static boolean sync(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         String sid = sp.getString(Common.KEY_CBN_SESSION, "");
-        if (sid == null || sid.isEmpty()) return false;
+        if (sid == null || sid.isEmpty()) {
+            sp.edit().putBoolean(Common.KEY_CBN_OK, false).apply();
+            return false;
+        }
         try {
             Map<String, Object> p = new TreeMap<String, Object>();
             p.put("channelId", CHANNEL);
@@ -286,6 +289,7 @@ final class CbnApi {
             String flow = jsonStr(r, "flow");
             String pack = jsonStr(r, "packName");
             if (bal == null || flow == null) {
+                sp.edit().putBoolean(Common.KEY_CBN_OK, false).apply();
                 Log.w(TAG, "qry no data: " + (r == null ? "" : r.substring(0, Math.min(200, r.length()))));
                 return false;
             }
@@ -296,6 +300,8 @@ final class CbnApi {
             ed.putString(Common.KEY_REMAIN2, rem);
             ed.putString(Common.KEY_CARRIER2, "中国广电");
             ed.putString(Common.KEY_CBN_MSG, "话费 " + bal + " ｜ 流量 " + rem + (pack == null ? "" : " ｜ " + pack));
+            ed.putString(Common.KEY_CBN_LAST, String.valueOf(System.currentTimeMillis()));
+            ed.putBoolean(Common.KEY_CBN_OK, true);
             ed.apply();
             try { StatsStore.add(ctx, "广电", StatsStore.num(rem), StatsStore.num(bal)); } catch (Throwable ignored) {}
             try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}
@@ -311,6 +317,7 @@ final class CbnApi {
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
             return true;
         } catch (Throwable t) {
+            sp.edit().putBoolean(Common.KEY_CBN_OK, false).apply();
             Log.w(TAG, "sync fail", t);
             return false;
         }

@@ -149,6 +149,8 @@ data class UiState(
     val flowPkgs: String,
     val star: String,
     val noSimApps: String,
+    val cbnOk: Boolean,
+    val cbnLast: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -181,6 +183,8 @@ private fun readState(ctx: Context): UiState {
         flowPkgs = g(Common.KEY_FLOW_PKGS, ""),
         star = g(Common.KEY_STAR, ""),
         noSimApps = g(Common.KEY_NO_SIM_APPS, ""),
+        cbnOk = sp.getBoolean(Common.KEY_CBN_OK, false),
+        cbnLast = g(Common.KEY_CBN_LAST, ""),
     )
 }
 
@@ -613,7 +617,15 @@ private fun OverviewTab(
             icon = { VIcon(CouiIcons.Filled.ShieldKey) },
             summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
             trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
-        ) { T("状态") }
+        ) { T("联通状态") }
+        if (state.carrier2.contains("广电") || state.cbnLast.isNotEmpty()) {
+            RowDivider()
+            Item(
+                icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                summary = { T(if (state.cbnOk) "有效（最近拉取成功）" else "未登录 / 需短信登录", CouiTextKind.ItemSummary) },
+                trailing = { T(if (state.cbnLast.isNotEmpty()) fmtTime(state.cbnLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
+            ) { T("广电状态") }
+        }
     }
     }
     Group(title = "操作") {
