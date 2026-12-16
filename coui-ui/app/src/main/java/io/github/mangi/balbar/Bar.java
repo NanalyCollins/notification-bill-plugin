@@ -90,6 +90,11 @@ final class Bar {
                 } catch (Throwable t) {
                     log("api schedule failed: " + t);
                 }
+                try {
+                    if (sApp != null) CbnApi.schedule(sApp);
+                } catch (Throwable t) {
+                    log("cbn schedule failed: " + t);
+                }
             }
         });
     }
@@ -415,6 +420,19 @@ final class Bar {
                     log("cookie unchanged, skip sync");
                 }
             }
+            if (i.hasExtra(Common.EXTRA_CBN_SESSION) && sApp != null) {
+                String sid = str(i, Common.EXTRA_CBN_SESSION);
+                SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                String oldSid = spx.getString(Common.KEY_CBN_SESSION, "");
+                spx.edit().putString(Common.KEY_CBN_SESSION, sid).apply();
+                log("cbn session saved len=" + sid.length());
+                try { CbnApi.restart(sApp); } catch (Throwable t) { log("cbn restart fail: " + t); }
+                if (!sid.isEmpty() && !sid.equals(oldSid)) {
+                    new Thread(new Runnable() { @Override public void run() {
+                        try { CbnApi.sync(sApp); } catch (Throwable ignored) {}
+                    }}, "balbar-cbn").start();
+                }
+            }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
@@ -423,6 +441,7 @@ final class Bar {
                         .putInt(Common.KEY_API_INTERVAL, m).apply();
                 log("api interval = " + m + " min");
                 UnicomApi.restart(sApp);
+                try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
             }
             save();
             log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]

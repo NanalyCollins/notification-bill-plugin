@@ -36,7 +36,68 @@ final class CbnApi {
     static final String PUB =
         "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4QJmWsYFtBbd/yoySbBAy7pBbfrgHr2SGSOGoBukd65IUqQ9uWhvzCN9r0nWESIXWW6FR2A5adHUFFeETucXGjU61BZxbLLf0ARL4F1NkkFMUF/D3GMY401+6TK8jVMxy4vLb6EKzlyZaI8jKBJ9jh0HMli6U7JHydsXstGRUnyx8Mu11bJ3+ZMUcKe51Zi+85Ez756EdZhGTXSY7pUAvh8/0Fea6mtsOs9OLMHbGMKAOE0alN1QdfqE3QMKgB58MVwlPY7uljelSocjNxCIS58CLvu1iWFrLvsCp8t3DavyA1OD/PPcXRrNLYZgzG5304/LAqfurOpU35AaB5tOnwIDAQAB";
 
+    private static android.os.Handler sHandler;
+    private static boolean sRunning;
+
     private CbnApi() {}
+
+    /** 间隔（分钟）：卡2 的刷新频率（KEY_API_INTERVAL2）。 */
+    static long intervalMs(Context c) {
+        int m = Common.DEFAULT_API_INTERVAL;
+        try {
+            SharedPreferences sp = prefs(c);
+            m = sp.getInt(Common.KEY_API_INTERVAL2, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
+        } catch (Throwable ignored) {}
+        if (m < 1) m = 1;
+        if (m > 1440) m = 1440;
+        return m * 60L * 1000L;
+    }
+
+    /** 定时拉取（SystemUI 进程常驻，不被冻结）。 */
+    static void schedule(final Context ctx) {
+        if (sRunning) return;
+        sRunning = true;
+        if (sHandler == null) sHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        sHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    SharedPreferences sp = prefs(ctx);
+                    boolean auto = sp.getBoolean(Common.KEY_AUTO_ON, true);
+                    String sid = sp.getString(Common.KEY_CBN_SESSION, "");
+                    if (auto && sid != null && !sid.isEmpty()) {
+                        new Thread(new Runnable() { @Override public void run() {
+                            try { sync(ctx); } catch (Throwable ignored) {}
+                        }}, "balbar-cbn").start();
+                    }
+                } catch (Throwable ignored) {}
+                sHandler.postDelayed(this, intervalMs(ctx));
+            }
+        }, intervalMs(ctx));
+    }
+
+    static void restart(final Context ctx) {
+        try { if (sHandler != null) sHandler.removeCallbacksAndMessages(null); } catch (Throwable ignored) {}
+        sRunning = false;
+        schedule(ctx);
+    }
+
+    /** App 侧调用：把 session 配置推给 SystemUI（只在变化时推，避免回环）。 */
+    static void pushSessionToSystemUi(Context ctx) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String sid = sp.getString(Common.KEY_CBN_SESSION, "");
+            if (sid == null) sid = "";
+            int iv = sp.getInt(Common.KEY_API_INTERVAL2, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
+            String sig = sid.hashCode() + "|" + iv;
+            if (sig.equals(sp.getString("cbn_pushed_sig", ""))) return;
+            Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+            i.putExtra(Common.EXTRA_CBN_SESSION, sid);
+            i.putExtra(Common.EXTRA_API_INTERVAL, iv);
+            ctx.sendBroadcast(i);
+            sp.edit().putString("cbn_pushed_sig", sig).apply();
+            Log.i(TAG, "pushed cbn session to SystemUI len=" + sid.length() + " interval=" + iv);
+        } catch (Throwable t) { Log.w(TAG, "push session fail", t); }
+    }
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
@@ -203,6 +264,7 @@ final class CbnApi {
             Log.i(TAG, "login status=" + jsonStr(r, "status") + " sid=" + sid);
             if (sid == null || sid.isEmpty()) return false;
             prefs(ctx).edit().putString(Common.KEY_CBN_SESSION, sid).putString(Common.KEY_CBN_PHONE, phone).apply();
+            pushSessionToSystemUi(ctx);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "login fail", t);
@@ -245,6 +307,7 @@ final class CbnApi {
             i.putExtra(Common.EXTRA_REMAIN2, rem);
             i.putExtra(Common.EXTRA_ENABLED, true);
             ctx.sendBroadcast(i);
+            if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
             return true;
         } catch (Throwable t) {

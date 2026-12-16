@@ -110,6 +110,7 @@ final class Common {
     static final String KEY_CBN_SESSION = "cbn_session";
     static final String KEY_CBN_PHONE = "cbn_phone";
     static final String KEY_CBN_MSG = "cbn_msg";
+    static final String EXTRA_CBN_SESSION = "cbn_session";
 
     private Common() {
     }
