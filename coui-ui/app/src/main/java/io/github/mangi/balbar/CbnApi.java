@@ -295,6 +295,20 @@ final class CbnApi {
             }
             double gb = Double.parseDouble(flow) / 1048576.0;   // KB -> GB
             String rem = String.format(java.util.Locale.US, "%.2fGB", gb);
+            String all = jsonStr(r, "flowAll");
+            String used = jsonStr(r, "flowUserd");
+            String voice = jsonStr(r, "voice");
+            String usedTxt = "", totalTxt = "", pctTxt = "";
+            try {
+                if (all != null && used != null) {
+                    double t = Double.parseDouble(all) / 1048576.0;
+                    double u = Double.parseDouble(used) / 1048576.0;
+                    totalTxt = String.format(java.util.Locale.US, "%.2fGB", t);
+                    usedTxt = String.format(java.util.Locale.US, "%.2fGB", u);
+                    int pct = t > 0 ? (int) Math.round(u * 100 / t) : 0;
+                    pctTxt = pct + "%";
+                }
+            } catch (Throwable ignored) {}
             SharedPreferences.Editor ed = sp.edit();
             ed.putString(Common.KEY_BALANCE2, bal);
             ed.putString(Common.KEY_REMAIN2, rem);
@@ -302,6 +316,11 @@ final class CbnApi {
             ed.putString(Common.KEY_CBN_MSG, "话费 " + bal + " ｜ 流量 " + rem + (pack == null ? "" : " ｜ " + pack));
             ed.putString(Common.KEY_CBN_LAST, String.valueOf(System.currentTimeMillis()));
             ed.putBoolean(Common.KEY_CBN_OK, true);
+            if (!usedTxt.isEmpty()) ed.putString(Common.KEY_CBN_USED, usedTxt);
+            if (!totalTxt.isEmpty()) ed.putString(Common.KEY_CBN_TOTAL, totalTxt);
+            if (!pctTxt.isEmpty()) ed.putString(Common.KEY_CBN_PCT, pctTxt);
+            if (voice != null) ed.putString(Common.KEY_CBN_VOICE, voice);
+            if (pack != null) ed.putString(Common.KEY_CBN_PACK, pack);
             ed.apply();
             try { StatsStore.add(ctx, "广电", StatsStore.num(rem), StatsStore.num(bal)); } catch (Throwable ignored) {}
             try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}

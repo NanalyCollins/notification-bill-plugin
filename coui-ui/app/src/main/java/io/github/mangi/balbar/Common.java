@@ -113,6 +113,11 @@ final class Common {
     static final String EXTRA_CBN_SESSION = "cbn_session";
     static final String KEY_CBN_LAST = "cbn_last";
     static final String KEY_CBN_OK = "cbn_ok";
+    static final String KEY_CBN_USED = "cbn_used";
+    static final String KEY_CBN_TOTAL = "cbn_total";
+    static final String KEY_CBN_PCT = "cbn_pct";
+    static final String KEY_CBN_VOICE = "cbn_voice";
+    static final String KEY_CBN_PACK = "cbn_pack";
 
     private Common() {
     }

@@ -151,6 +151,11 @@ data class UiState(
     val noSimApps: String,
     val cbnOk: Boolean,
     val cbnLast: String,
+    val cbnUsed: String,
+    val cbnTotal: String,
+    val cbnPct: String,
+    val cbnVoice: String,
+    val cbnPack: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -185,6 +190,11 @@ private fun readState(ctx: Context): UiState {
         noSimApps = g(Common.KEY_NO_SIM_APPS, ""),
         cbnOk = sp.getBoolean(Common.KEY_CBN_OK, false),
         cbnLast = g(Common.KEY_CBN_LAST, ""),
+        cbnUsed = g(Common.KEY_CBN_USED, ""),
+        cbnTotal = g(Common.KEY_CBN_TOTAL, ""),
+        cbnPct = g(Common.KEY_CBN_PCT, ""),
+        cbnVoice = g(Common.KEY_CBN_VOICE, ""),
+        cbnPack = g(Common.KEY_CBN_PACK, ""),
     )
 }
 
@@ -514,6 +524,22 @@ private fun OverviewTab(
             if (c.contains("联通")) "$c 接口" else "$c 无障碍读屏"
         }
 
+    Group(title = "登录状态") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldKey) },
+            summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
+            trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
+        ) { T("联通状态") }
+        if (state.carrier2.contains("广电") || state.cbnLast.isNotEmpty()) {
+            RowDivider()
+            Item(
+                icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                summary = { T(if (state.cbnOk) "有效（最近拉取成功）" else "未登录 / 需短信登录", CouiTextKind.ItemSummary) },
+                trailing = { T(if (state.cbnLast.isNotEmpty()) fmtTime(state.cbnLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
+            ) { T("广电状态") }
+        }
+    }
+
     Group(title = "当前状态", footer = srcFooter) {
         if (carriers.isEmpty()) {
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }) {
@@ -594,6 +620,23 @@ private fun OverviewTab(
         }
     }
 
+    if (state.cbnTotal.isNotEmpty()) {
+        Group(title = "广电流量明细") {
+            if (state.cbnPack.isNotEmpty()) {
+                Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnPack, CouiTextKind.ItemValue) }) { T("套餐") }
+                RowDivider()
+            }
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnUsed + " (" + state.cbnPct + ")", CouiTextKind.ItemValue) }) { T("已用") }
+            RowDivider()
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnTotal, CouiTextKind.ItemValue) }) { T("总量") }
+        }
+        if (state.cbnVoice.isNotEmpty()) {
+            Group(title = "广电其它信息") {
+                Item(icon = { VIcon(CouiIcons.Filled.Phone) }, trailing = { T(state.cbnVoice + " 分钟", CouiTextKind.ItemValue) }) { T("剩余语音") }
+            }
+        }
+    }
+
     // 本机没插卡、但装了对应营业厅 App 的运营商（数据来自无障碍读屏，不占卡槽）
     val noSimRows = state.noSimApps.split("\n").mapNotNull { line ->
         val f = line.split("|")
@@ -612,21 +655,6 @@ private fun OverviewTab(
     }
 
     if (hasUnicom) {
-    Group(title = "联通 Cookie") {
-        Item(
-            icon = { VIcon(CouiIcons.Filled.ShieldKey) },
-            summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
-            trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
-        ) { T("联通状态") }
-        if (state.carrier2.contains("广电") || state.cbnLast.isNotEmpty()) {
-            RowDivider()
-            Item(
-                icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
-                summary = { T(if (state.cbnOk) "有效（最近拉取成功）" else "未登录 / 需短信登录", CouiTextKind.ItemSummary) },
-                trailing = { T(if (state.cbnLast.isNotEmpty()) fmtTime(state.cbnLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
-            ) { T("广电状态") }
-        }
-    }
     }
     Group(title = "操作") {
         Item(icon = { VIcon(CouiIcons.Filled.Radar) }, summary = { T("联通走 Cookie；其它运营商自动拉起读取后关闭", CouiTextKind.ItemSummary) }, onClick = onRefresh) {
