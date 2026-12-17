@@ -981,7 +981,7 @@ private fun SettingsTab(
     var cmccPhone by remember { mutableStateOf("") }
     var cmccCode by remember { mutableStateOf("") }
     var cmccCookie by remember { mutableStateOf("") }
-    Group(title = "移动网页登录", footer = "wx.10086.cn 登录态：短信验证码登录或直接粘贴 Cookie") {
+    Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。移动短信码接口经常返回 4050（次数上限/限流），此时请用「粘贴 Cookie」；Cookie 里需含 d.sid 与 riskToken") {
         Item(icon = { VIcon(CouiIcons.Filled.Phone) }) {
             TextField(value = cmccPhone, onValueChange = { cmccPhone = it }, title = "移动手机号", placeholder = "138...")
         }
@@ -998,7 +998,7 @@ private fun SettingsTab(
                 Thread {
                     val ok = CmccWeb.sendCode(ctx, p)
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        android.widget.Toast.makeText(ctx, if (ok) "移动验证码已发送" else "发送失败(可能被限流)", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(ctx, if (ok) "移动验证码已发送" else "移动发码失败：常见为限流(4050)，请改用下方「粘贴 Cookie」或等次日再试", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }.start()
             },

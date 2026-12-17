@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.collins.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 74
-        versionName = "1.11.6"
+        versionCode = 75
+        versionName = "1.11.7"
     }
 
     buildFeatures {
