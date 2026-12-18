@@ -37,7 +37,7 @@ public final class Ui {
             @Override
             public void run() {
                 try {
-                    CarrierAuto.runCycle(c.getApplicationContext());
+                    CarrierAuto.runCycle(c.getApplicationContext(), true);   // 手动刷新：忽略未插卡间隔
                 } catch (Throwable t) {
                 }
                 try {

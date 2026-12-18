@@ -33,6 +33,7 @@ final class CmccWeb {
     static final String API_HOME = "/website/spa/main/newHome";
     static final String API_PLAN = "/website/serviceMargin/getMainPlan";        // GET，套餐名
     static final String API_QUERY = "/website/uniApi/getMarginQueryInfo";        // POST，逐包明细
+    static final String API_FARE = "/website/fareBalance";                        // GET，话费余额
     static final String API_PAGE = "/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id=";
     static final String KEY = "1234123412ABCDEF";
     static final String IV = "ABCDEF1234123412";
@@ -371,6 +372,21 @@ final class CmccWeb {
                 if (!qr.isEmpty()) pkgs = parsePkgs(qr);
             } catch (Throwable t) { Log.w(TAG, "query", t); }
 
+            // 话费（GET fareBalance）
+            String fee = "", owe = "", realFee = "";
+            try {
+                String fr = dec(req("GET", API_FARE + "?t=" + System.currentTimeMillis(), null, null, cookie, csrf, null).trim());
+                if (!fr.isEmpty()) {
+                    org.json.JSONObject o = new org.json.JSONObject(fr).optJSONObject("data");
+                    if (o != null && o.optJSONObject("realFeeQryRsp") != null) {
+                        org.json.JSONObject rfr = o.optJSONObject("realFeeQryRsp");
+                        fee = rfr.optString("curFee", "");
+                        owe = rfr.optString("oweFee", "");
+                        realFee = rfr.optString("realFee", "");
+                    }
+                }
+            } catch (Throwable t) { Log.w(TAG, "fare", t); }
+
             SharedPreferences.Editor ed = sp.edit();
             ed.putString(Common.KEY_CMCC_REMAIN, flow)
                     .putString(Common.KEY_CMCC_LAST, String.valueOf(System.currentTimeMillis()))
@@ -382,7 +398,22 @@ final class CmccWeb {
             if (!pack.isEmpty()) ed.putString(Common.KEY_CMCC_PACK, pack);
             if (!pkgs.isEmpty()) ed.putString(Common.KEY_CMCC_PKGS, pkgs);
             ed.putString(Common.KEY_CMCC_BALANCE, total);
+            if (!fee.isEmpty()) ed.putString(Common.KEY_CMCC_FEE, fee);
+            if (!owe.isEmpty()) ed.putString(Common.KEY_CMCC_OWE, owe);
+            if (!realFee.isEmpty()) ed.putString(Common.KEY_CMCC_REALFEE, realFee);
             ed.apply();
+            // 记入统计快照，让「当前状态」出现移动一行（口径同联通：剩余 GB）
+            try {
+                double remGb = num(flow) / 1024.0;
+                if (remGb > 0) StatsStore.add(ctx, "移动", remGb, fee.isEmpty() ? -1 : num(fee));
+            } catch (Throwable ignored) {}
+            // 卡2 名称兜底（未插卡时也显示移动）
+            try {
+                SharedPreferences spc = prefs(ctx);
+                if (spc.getString(Common.KEY_CARRIER2, "").isEmpty()) {
+                    spc.edit().putString(Common.KEY_CARRIER2, "中国移动").apply();
+                }
+            } catch (Throwable ignored) {}
             try {
                 if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
                 android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);

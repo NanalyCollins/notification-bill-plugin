@@ -56,6 +56,11 @@ final class CarrierAuto {
     }
 
     static void runCycle(Context ctx) {
+        runCycle(ctx, false);
+    }
+
+    /** force=true：手动刷新，忽略「未插卡运营商」的间隔限制，全部立即拉一次。 */
+    static void runCycle(Context ctx, boolean force) {
         try { CarrierSlots.sync(ctx); } catch (Throwable ignored) {}   // 卡1/卡2 运营商实时识别
         Set<String> ops = detectOperators(ctx);
         Log.i(TAG, "operators=" + ops);
@@ -71,7 +76,7 @@ final class CarrierAuto {
         long noSimIv = Math.max(1, Math.min(1440, nsp.getInt(Common.KEY_NO_SIM_INTERVAL, Common.DEFAULT_NO_SIM_INTERVAL))) * 60_000L;
         long now = System.currentTimeMillis();
         long lastNoSim = nsp.getLong("nosim_last", 0L);
-        boolean doNoSim = noSimAuto && (now - lastNoSim >= noSimIv);
+        boolean doNoSim = force || (noSimAuto && (now - lastNoSim >= noSimIv));
         if (noSimAuto && !doNoSim) {
             // 未到间隔：本次不读未插卡运营商
         } else {

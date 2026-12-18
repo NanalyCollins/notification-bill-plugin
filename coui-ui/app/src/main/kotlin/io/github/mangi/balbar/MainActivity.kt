@@ -172,6 +172,9 @@ data class UiState(
     val cmccPct: String,
     val cmccVoice: String,
     val cmccPkgs: String,
+    val cmccFee: String,
+    val cmccOwe: String,
+    val cmccRealFee: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -222,6 +225,9 @@ private fun readState(ctx: Context): UiState {
         cmccPct = g(Common.KEY_CMCC_PCT, ""),
         cmccVoice = g(Common.KEY_CMCC_VOICE, ""),
         cmccPkgs = g(Common.KEY_CMCC_PKGS, ""),
+        cmccFee = g(Common.KEY_CMCC_FEE, ""),
+        cmccOwe = g(Common.KEY_CMCC_OWE, ""),
+        cmccRealFee = g(Common.KEY_CMCC_REALFEE, ""),
     )
 }
 
@@ -636,10 +642,12 @@ private fun OverviewTab(
 
     if (hasUnicom) {
     }
-    Group(title = "操作") {
-        Item(icon = { VIcon(CouiIcons.Filled.Radar) }, summary = { T("联通走 Cookie；其它运营商自动拉起读取后关闭", CouiTextKind.ItemSummary) }, onClick = onRefresh) {
-            T("立即刷新")
-        }
+    Group(title = "操作", footer = "点击上方运营商可进入详情，查看套餐、已用/总量与逐包明细") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T("联通 / 广电 / 移动走官方接口；未接接口的运营商自动拉起营业厅读取后关闭", CouiTextKind.ItemSummary) },
+            onClick = onRefresh,
+        ) { T("立即刷新") }
     }
 }
 // ---------------------------------------------------------------- 运营商详情（COUI 二级页）
@@ -750,6 +758,25 @@ private fun CarrierDetailTab(
     }
 
     if (carrier.contains("移动")) {
+        if (state.cmccFee.isNotEmpty()) {
+            Group(title = "话费") {
+                Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                    summary = { T("账户可用余额", CouiTextKind.ItemSummary) },
+                    trailing = { T(state.cmccFee + " 元", CouiTextKind.ItemValue) }) { T("余额") }
+                if (state.cmccRealFee.isNotEmpty()) {
+                    RowDivider()
+                    Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
+                        summary = { T("本月实时话费", CouiTextKind.ItemSummary) },
+                        trailing = { T(state.cmccRealFee + " 元", CouiTextKind.ItemValue) }) { T("实时话费") }
+                }
+                if (state.cmccOwe.isNotEmpty() && state.cmccOwe != "0.00") {
+                    RowDivider()
+                    Item(icon = { VIcon(CouiIcons.Filled.SafeBox) },
+                        summary = { T("欠费", CouiTextKind.ItemSummary) },
+                        trailing = { T(state.cmccOwe + " 元", CouiTextKind.ItemValue) }) { T("欠费") }
+                }
+            }
+        }
         Group(title = "套餐与余量") {
             if (state.cmccPack.isNotEmpty()) {
                 Item(icon = { VIcon(CouiIcons.Filled.Grid) },

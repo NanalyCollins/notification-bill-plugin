@@ -135,6 +135,10 @@ final class Common {
     static final String KEY_CMCC_TOTAL = "cmcc_total";
     static final String KEY_CMCC_PCT = "cmcc_pct";
     static final String KEY_CMCC_VOICE = "cmcc_voice";
+    /** 移动话费（fareBalance）：可用余额 / 欠费 / 本月实时话费。 */
+    static final String KEY_CMCC_FEE = "cmcc_fee";
+    static final String KEY_CMCC_OWE = "cmcc_owe";
+    static final String KEY_CMCC_REALFEE = "cmcc_realfee";
     static final String KEY_CMCC_PKGS = "cmcc_pkgs";
     static final String EXTRA_CMCC_COOKIE = "cmcc_cookie";
 
