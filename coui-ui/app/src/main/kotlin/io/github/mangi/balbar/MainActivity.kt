@@ -992,7 +992,7 @@ private fun SettingsTab(
         }
     }
 
-    WidgetFieldsGroup()
+    WidgetFieldsGroup(carrier1 = carrier1, carrier2 = carrier2)
 
     Group(title = "登录态") {
         Item(
@@ -1263,7 +1263,7 @@ private fun ManualEntryDialog(
 }
 
 @Composable
-private fun WidgetFieldsGroup() {
+private fun WidgetFieldsGroup(carrier1: String = "", carrier2: String = "") {
     val ctx = LocalContext.current
     val dark = CouiTheme.isDark
     var rev by remember { mutableIntStateOf(0) }
@@ -1288,7 +1288,7 @@ private fun WidgetFieldsGroup() {
                     BalbarWidget.updateAll(ctx); rev++
                 })
             },
-        ) { T("卡1（联通）") }
+        ) { T("卡1" + (if (carrier1.isNotBlank()) " · " + carrier1 else "（当前无卡）")) }
         RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.Phone) },
@@ -1299,7 +1299,7 @@ private fun WidgetFieldsGroup() {
                     BalbarWidget.updateAll(ctx); rev++
                 })
             },
-        ) { T("卡2（其它运营商）") }
+        ) { T("卡2" + (if (carrier2.isNotBlank()) " · " + carrier2 else "（当前无卡）")) }
         RowDivider()
         fields.forEachIndexed { i, pair ->
             if (i > 0) RowDivider()
