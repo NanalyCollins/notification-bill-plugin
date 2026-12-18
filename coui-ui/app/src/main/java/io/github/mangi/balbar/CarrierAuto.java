@@ -64,10 +64,20 @@ final class CarrierAuto {
         if (ops.contains("移动")) others.add(CMCC);
         if (ops.contains("电信")) others.add(CTCC);
 
-        // 除了插卡的运营商，若还装了别的营业厅（本机没插它的卡），也一并读：
-        // BalbarA11y 会把这种「没插卡」的读数存进 KEY_NO_SIM_APPS，只在模块内显示，不占卡槽。
-        for (String p : new String[]{CBN, CMCC, CTCC}) {
-            if (installed(ctx, p)) others.add(p);
+        // 未插卡运营商（装了营业厅 App 但没插它的卡）：单独开关 + 单独间隔
+        android.content.SharedPreferences nsp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+        boolean noSimAuto = nsp.getBoolean(Common.KEY_NO_SIM_AUTO, true);
+        long noSimIv = Math.max(1, Math.min(1440, nsp.getInt(Common.KEY_NO_SIM_INTERVAL, Common.DEFAULT_NO_SIM_INTERVAL))) * 60_000L;
+        long now = System.currentTimeMillis();
+        long lastNoSim = nsp.getLong("nosim_last", 0L);
+        boolean doNoSim = noSimAuto && (now - lastNoSim >= noSimIv);
+        if (noSimAuto && !doNoSim) {
+            // 未到间隔：本次不读未插卡运营商
+        } else {
+            for (String p : new String[]{CBN, CMCC, CTCC}) {
+                if (!ops.contains(nickOf(p)) && installed(ctx, p)) others.add(p);
+            }
+            if (doNoSim) nsp.edit().putLong("nosim_last", now).apply();
         }
         if (ops.isEmpty() && installed(ctx, UNICOM)) hasUnicom = true;
         try { pruneNoSim(ctx, ops); } catch (Throwable ignored) {}
@@ -131,6 +141,15 @@ final class CarrierAuto {
             StatsStore.recordFromPrefs(ctx);
         } catch (Throwable t) {
         }
+    }
+
+    /** App 包名 -> 运营商别名（用于判断它是否已在已插卡 ops 里）。 */
+    static String nickOf(String pkg) {
+        if (CBN.equals(pkg)) return "广电";
+        if (CMCC.equals(pkg)) return "移动";
+        if (CTCC.equals(pkg)) return "电信";
+        if (UNICOM.equals(pkg)) return "联通";
+        return "";
     }
 
     /**
