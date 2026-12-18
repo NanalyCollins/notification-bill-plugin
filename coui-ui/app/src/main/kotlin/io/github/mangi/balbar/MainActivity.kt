@@ -444,6 +444,9 @@ private fun App() {
         )
     }
 
+    // 二级页拦截系统返回：先回概览，不要直接退出 App
+    androidx.activity.compose.BackHandler(enabled = detailCarrier != null) { detailCarrier = null }
+
     val scroll = rememberScrollState()
     val behavior = CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior(canScroll = { scroll.maxValue > 0 })
     val header = behavior.state
