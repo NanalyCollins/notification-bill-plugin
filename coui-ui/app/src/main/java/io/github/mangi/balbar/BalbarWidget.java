@@ -36,6 +36,7 @@ public class BalbarWidget extends AppWidgetProvider {
     }
 
     public static void updateAll(Context ctx) {
+        try { CarrierSlots.sync(ctx); } catch (Throwable ignored) {}
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
             ComponentName cn = new ComponentName(ctx, BalbarWidget.class);

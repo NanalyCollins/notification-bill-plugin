@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.collins.balbar"
         minSdk = 34
         targetSdk = 36
-        versionCode = 77
-        versionName = "1.11.9"
+        versionCode = 79
+        versionName = "1.12.1"
 
         ndk {
             abiFilters += "arm64-v8a"

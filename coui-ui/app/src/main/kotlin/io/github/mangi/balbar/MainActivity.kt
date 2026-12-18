@@ -354,12 +354,17 @@ private fun App() {
     var showManual by rememberSaveable { mutableStateOf(startManual) }
 
     var dataVer by remember { mutableIntStateOf(0) }
+    var detailCarrier by rememberSaveable { mutableStateOf<String?>(null) }
     val state = remember(ver, dataVer) { readState(ctx) }
     val snaps = remember(ver, dataVer) { readSnaps(ctx) }
     // 概览/统计自动跟随：每 4s 重读 prefs（后台同步写入后自动刷新界面）
     LaunchedEffect(Unit) {
+        var tick = 0
+        try { CarrierSlots.sync(ctx) } catch (_: Throwable) {}   // 启动即识别卡1/卡2 运营商
         while (true) {
             delay(4000)
+            tick++
+            if (tick % 8 == 0) { try { CarrierSlots.sync(ctx) } catch (_: Throwable) {} }
             dataVer++
         }
     }
@@ -456,16 +461,32 @@ private fun App() {
         modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
         containerColor = colors.background,
         topBar = {
-            CollapsingTopAppBar(
-                state = header,
-                searchState = search,
-                title = titles[tab],
-                color = colors.onSurface,
-                backgroundColor = colors.background,
-                dark = dark,
-            )
+            val dc = detailCarrier
+            if (dc != null) {
+                com.itos.coui.topappbar.TopAppBar(
+                    title = { T(dc, CouiTextKind.TopBar) },
+                    navigationIcon = {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).clickable { detailCarrier = null },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VIcon(CouiIcons.Filled.Back, 22.dp, colors.onSurface)
+                        }
+                    },
+                )
+            } else {
+                CollapsingTopAppBar(
+                    state = header,
+                    searchState = search,
+                    title = titles[tab],
+                    color = colors.onSurface,
+                    backgroundColor = colors.background,
+                    dark = dark,
+                )
+            }
         },
         bottomBar = {
+            if (detailCarrier != null) return@Scaffold
             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
             NavigationBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -496,8 +517,11 @@ private fun App() {
                 .padding(padding)
                 .padding(bottom = 16.dp)
         ) {
-            when (tab) {
-                0 -> OverviewTab(state = state, snaps = snaps, onRefresh = { doRefresh() })
+            val dc = detailCarrier
+            if (dc != null) {
+                CarrierDetailTab(state = state, carrier = dc, onBack = { detailCarrier = null })
+            } else when (tab) {
+                0 -> OverviewTab(state = state, snaps = snaps, onRefresh = { doRefresh() }, onDetail = { detailCarrier = it })
                 1 -> StatsTab(snaps, range, onRange = { range = it }, dark = dark)
                 else -> SettingsTab(
                     state.carrier1, state.carrier2, prefix, suffix, fprefix, fsuffix, interval1, interval2, enabled, state.autoOn, state.autoOpen,
@@ -535,16 +559,13 @@ private fun OverviewTab(
     state: UiState,
     snaps: List<Snap>,
     onRefresh: () -> Unit,
+    onDetail: (String) -> Unit,
 ) {
     val dark = CouiTheme.isDark
     val colors = CouiTheme.colorScheme
     val carriers = snaps.map { it.c }.distinct()
     val detectedCarriers = carriers.ifEmpty { listOf(state.carrier1, state.carrier2).filter { it.isNotBlank() } }
     val hasUnicom = (detectedCarriers + listOf(state.carrier1, state.carrier2)).any { it.contains("联通") }
-    val srcFooter = if (detectedCarriers.isEmpty()) "暂无识别到运营商"
-        else "数据来源：" + detectedCarriers.joinToString(" / ") { c ->
-            if (c.contains("联通")) "$c 接口" else "$c 无障碍读屏"
-        }
 
     Group(title = "登录状态") {
         Item(
@@ -568,7 +589,7 @@ private fun OverviewTab(
         }
     }
 
-    Group(title = "当前状态", footer = srcFooter) {
+    Group(title = "当前状态") {
         if (carriers.isEmpty()) {
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) }) {
                 T("暂无数据，点右下刷新或点击刷新", CouiTextKind.ItemSummary)
@@ -589,88 +610,8 @@ private fun OverviewTab(
                         val d = if (delta != 0.0) (if (delta > 0) " ↑" else " ↓") + gb(Math.abs(delta)) else ""
                         T(gb(last?.r ?: -1.0) + d, CouiTextKind.ItemValue)
                     },
+                    onClick = { onDetail(c) },
                 ) { T(c) }
-            }
-        }
-    }
-
-    if (hasUnicom && (state.usedFlow.isNotEmpty() || state.totalFlow.isNotEmpty())) {
-        Group(title = "联通流量明细") {
-            if (state.pkgName.isNotEmpty()) {
-                Item(icon = { VIcon(CouiIcons.Filled.Grid) },
-                    summary = { T("套餐", CouiTextKind.ItemSummary) }) { T(state.pkgName) }
-                RowDivider()
-            }
-            Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
-                summary = { T("已用流量", CouiTextKind.ItemSummary) },
-                trailing = {
-                    T(state.usedFlow + (if (state.flowPct.isNotEmpty()) " · " + state.flowPct + "%" else ""),
-                        CouiTextKind.ItemValue)
-                }) { T("已用") }
-            RowDivider()
-            Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
-                summary = { T("总量", CouiTextKind.ItemSummary) },
-                trailing = { T(state.totalFlow, CouiTextKind.ItemValue) }) { T("总量") }
-            if (state.flowPkgs.isNotEmpty()) {
-                state.flowPkgs.split("\n").forEach { line ->
-                    if (line.isNotEmpty()) {
-                        RowDivider()
-                        val seg = line.split("|")
-                        Item(
-                            icon = { VIcon(CouiIcons.Filled.Phone) },
-                            summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
-                            trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
-                        ) { T(seg.getOrElse(0) { "" }) }
-                    }
-                }
-            }
-        }
-    }
-
-    val others = listOfNotNull(
-        state.star.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "联通星级", "V$it") },
-        state.voiceRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Phone, "剩余语音", it) },
-        state.smsRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "剩余短信", it) },
-        state.point.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "到期积分", it) },
-        state.cloudDisk.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.CloudData, "云盘", it) },
-        state.cloudMachine.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "云智手机", it) },
-    )
-    if (hasUnicom && others.isNotEmpty()) {
-        Group(title = "联通其它信息") {
-            others.forEachIndexed { i, (icon, label, value) ->
-                if (i > 0) RowDivider()
-                Item(
-                    icon = { VIcon(icon) },
-                    summary = { T(label, CouiTextKind.ItemSummary) },
-                    trailing = { T(value, CouiTextKind.ItemValue) },
-                ) { T(label) }
-            }
-        }
-    }
-
-    if (state.cbnTotal.isNotEmpty()) {
-        Group(title = "广电流量明细") {
-            if (state.cbnPack.isNotEmpty()) {
-                Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnPack, CouiTextKind.ItemValue) }) { T("套餐") }
-                RowDivider()
-            }
-            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnUsed + " (" + state.cbnPct + ")", CouiTextKind.ItemValue) }) { T("已用") }
-            RowDivider()
-            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnTotal, CouiTextKind.ItemValue) }) { T("总量") }
-            val pkgs = state.cbnPkgs.split("\n").filter { it.isNotBlank() }
-            pkgs.forEach { line ->
-                val seg = line.split("|")
-                RowDivider()
-                Item(
-                    icon = { VIcon(CouiIcons.Filled.CloudData) },
-                    summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
-                    trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
-                ) { T(seg.getOrElse(0) { "" }) }
-            }
-        }
-        if (state.cbnVoice.isNotEmpty()) {
-            Group(title = "广电其它信息") {
-                Item(icon = { VIcon(CouiIcons.Filled.Phone) }, trailing = { T(state.cbnVoice + " 分钟", CouiTextKind.ItemValue) }) { T("剩余语音") }
             }
         }
     }
@@ -700,6 +641,113 @@ private fun OverviewTab(
         }
     }
 }
+// ---------------------------------------------------------------- 运营商详情（COUI 二级页）
+
+@Composable
+private fun CarrierDetailTab(
+    state: UiState,
+    carrier: String,
+    onBack: () -> Unit,
+) {
+    val isUnicom = carrier.contains("联通")
+    val isCbn = carrier.contains("广电")
+
+    if (isUnicom) {
+        Group(title = "套餐与余量") {
+            if (state.pkgName.isNotEmpty()) {
+                Item(icon = { VIcon(CouiIcons.Filled.Grid) },
+                    summary = { T("套餐", CouiTextKind.ItemSummary) }) { T(state.pkgName) }
+                RowDivider()
+            }
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
+                summary = { T("已用流量", CouiTextKind.ItemSummary) },
+                trailing = {
+                    T(state.usedFlow + (if (state.flowPct.isNotEmpty()) " · " + state.flowPct + "%" else ""),
+                        CouiTextKind.ItemValue)
+                }) { T("已用") }
+            RowDivider()
+            Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                summary = { T("总量", CouiTextKind.ItemSummary) },
+                trailing = { T(state.totalFlow, CouiTextKind.ItemValue) }) { T("总量") }
+        }
+        if (state.flowPkgs.isNotEmpty()) {
+            Group(title = "逐包明细") {
+                var first = true
+                state.flowPkgs.split("\n").forEach { line ->
+                    if (line.isNotEmpty()) {
+                        if (!first) RowDivider()
+                        first = false
+                        val seg = line.split("|")
+                        Item(
+                            icon = { VIcon(CouiIcons.Filled.CloudData) },
+                            summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
+                            trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
+                        ) { T(seg.getOrElse(0) { "" }) }
+                    }
+                }
+            }
+        }
+        val others = listOfNotNull(
+            state.star.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "星级", "V$it") },
+            state.voiceRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Phone, "剩余语音", it) },
+            state.smsRemain.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "剩余短信", it) },
+            state.point.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.ShieldCheck, "到期积分", it) },
+            state.cloudDisk.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.CloudData, "云盘", it) },
+            state.cloudMachine.takeIf { it.isNotEmpty() }?.let { Triple(CouiIcons.Filled.Grid, "云智手机", it) },
+        )
+        if (others.isNotEmpty()) {
+            Group(title = "其它信息") {
+                others.forEachIndexed { i, (icon, label, value) ->
+                    if (i > 0) RowDivider()
+                    Item(
+                        icon = { VIcon(icon) },
+                        summary = { T(label, CouiTextKind.ItemSummary) },
+                        trailing = { T(value, CouiTextKind.ItemValue) },
+                    ) { T(label) }
+                }
+            }
+        }
+    }
+
+    if (isCbn) {
+        Group(title = "套餐与余量") {
+            if (state.cbnPack.isNotEmpty()) {
+                Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnPack, CouiTextKind.ItemValue) }) { T("套餐") }
+                RowDivider()
+            }
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnUsed + " (" + state.cbnPct + ")", CouiTextKind.ItemValue) }) { T("已用") }
+            RowDivider()
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) }, trailing = { T(state.cbnTotal, CouiTextKind.ItemValue) }) { T("总量") }
+        }
+        val pkgs = state.cbnPkgs.split("\n").filter { it.isNotBlank() }
+        if (pkgs.isNotEmpty()) {
+            Group(title = "逐包明细") {
+                pkgs.forEachIndexed { i, line ->
+                    if (i > 0) RowDivider()
+                    val seg = line.split("|")
+                    Item(
+                        icon = { VIcon(CouiIcons.Filled.CloudData) },
+                        summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
+                        trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
+                    ) { T(seg.getOrElse(0) { "" }) }
+                }
+            }
+        }
+        if (state.cbnVoice.isNotEmpty()) {
+            Group(title = "其它信息") {
+                Item(icon = { VIcon(CouiIcons.Filled.Phone) }, trailing = { T(state.cbnVoice + " 分钟", CouiTextKind.ItemValue) }) { T("剩余语音") }
+            }
+        }
+    }
+
+    if (!isUnicom && !isCbn) {
+        Group(title = "说明") {
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
+                summary = { T("该运营商仅提供话费与剩余流量", CouiTextKind.ItemSummary) }) { T("无更多明细") }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- 流量统计
 
 @Composable
@@ -955,12 +1003,6 @@ private fun SettingsTab(
             summary = { T("root 读联通 App 的 WebView Cookie（明文）", CouiTextKind.ItemSummary) },
             onClick = onReadCookie,
         ) { T("从联通 App 读取 Cookie（需 root）") }
-        RowDivider()
-        Item(
-            icon = { VIcon(CouiIcons.Filled.Phone) },
-            summary = { T("广电走无障碍读屏，需开启本模块的无障碍服务", CouiTextKind.ItemSummary) },
-            onClick = onOpenA11y,
-        ) { T("打开无障碍设置") }
         RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.Radar) },
