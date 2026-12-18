@@ -59,7 +59,7 @@ final class CarrierAuto {
         runCycle(ctx, false);
     }
 
-    /** force=true：手动刷新，忽略「未插卡运营商」的间隔限制，全部立即拉一次。 */
+    /** 手动刷新入口（force 参数保留兼容；当前按已插卡运营商统一刷新）。 */
     static void runCycle(Context ctx, boolean force) {
         try { CarrierSlots.sync(ctx); } catch (Throwable ignored) {}   // 卡1/卡2 运营商实时识别
         Set<String> ops = detectOperators(ctx);
@@ -70,24 +70,7 @@ final class CarrierAuto {
         if (ops.contains("移动")) others.add(CMCC);
         if (ops.contains("电信")) others.add(CTCC);
 
-        // 未插卡运营商（装了营业厅 App 但没插它的卡）：单独开关 + 单独间隔
-        android.content.SharedPreferences nsp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-        boolean noSimAuto = nsp.getBoolean(Common.KEY_NO_SIM_AUTO, true);
-        long noSimIv = Math.max(1, Math.min(1440, nsp.getInt(Common.KEY_NO_SIM_INTERVAL, Common.DEFAULT_NO_SIM_INTERVAL))) * 60_000L;
-        long now = System.currentTimeMillis();
-        long lastNoSim = nsp.getLong("nosim_last", 0L);
-        boolean doNoSim = force || (noSimAuto && (now - lastNoSim >= noSimIv));
-        if (noSimAuto && !doNoSim) {
-            // 未到间隔：本次不读未插卡运营商
-        } else {
-            for (String p : new String[]{CBN, CMCC, CTCC}) {
-                // 未插卡也可能已通过接口登录（移动 Cookie / 广电 session），此时不需要营业厅 App
-                if (!ops.contains(nickOf(p)) && (installed(ctx, p) || hasLogin(nsp, p))) others.add(p);
-            }
-            if (doNoSim) nsp.edit().putLong("nosim_last", now).apply();
-        }
         if (ops.isEmpty() && installed(ctx, UNICOM)) hasUnicom = true;
-        try { pruneNoSim(ctx, ops); } catch (Throwable ignored) {}
 
         // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)时才跳转联通重取 Cookie，成功即关
         if (hasUnicom && installed(ctx, UNICOM)) {
@@ -157,18 +140,6 @@ final class CarrierAuto {
         }
     }
 
-    /** App 包名 -> 运营商别名（用于判断它是否已在已插卡 ops 里）。 */
-    static String nickOf(String pkg) {
-        if (CBN.equals(pkg)) return "广电";
-        if (CMCC.equals(pkg)) return "移动";
-        if (CTCC.equals(pkg)) return "电信";
-        if (UNICOM.equals(pkg)) return "联通";
-        return "";
-    }
-
-    /**
-     * 已插卡运营商的「未插卡 App」记录要清掉（避免插卡后仍重复显示一份）。
-     */
     /** 该运营商是否已有接口登录态（移动 Cookie / 广电 session），有就不必装 App 也能拉。 */
     static boolean hasLogin(android.content.SharedPreferences sp, String pkg) {
         try {
@@ -183,27 +154,6 @@ final class CarrierAuto {
         } catch (Throwable ignored) {
         }
         return false;
-    }
-
-    static void pruneNoSim(Context ctx, Set<String> ops) {
-        android.content.SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-        String raw = sp.getString(Common.KEY_NO_SIM_APPS, "");
-        if (raw == null || raw.trim().isEmpty()) return;
-        StringBuilder sb = new StringBuilder();
-        for (String l : raw.split("\n")) {
-            if (l.trim().isEmpty()) continue;
-            String[] f = l.split("\\|");
-            String name = f.length > 0 ? f[0] : "";
-            boolean inserted = false;
-            for (String op : ops) if (!op.isEmpty() && (name.contains(op) || op.contains(name))) inserted = true;
-            if (inserted) continue;
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(l);
-        }
-        if (!sb.toString().equals(raw)) {
-            sp.edit().putString(Common.KEY_NO_SIM_APPS, sb.toString()).apply();
-            Log.i(TAG, "pruneNoSim -> " + sb);
-        }
     }
 
     /** 自动识别当前 SIM 的运营商（联通/广电/移动/电信）。优先 getprop，兜底 SubscriptionManager。 */

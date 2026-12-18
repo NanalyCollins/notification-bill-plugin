@@ -102,14 +102,6 @@ final class Common {
     static final String EXTRA_API_INTERVAL = "api_interval";
     static final int DEFAULT_API_INTERVAL = 30;
 
-    /** 「本机未插卡、但装了对应营业厅 App」时读到的运营商数据（不占用卡1/卡2 槽位）。
-     *  存成多行：运营商=名称;剩余=xx;话费=xx，逐行一个运营商。 */
-    static final String KEY_NO_SIM_APPS = "nosim_apps";
-    /** 未插卡运营商（本机没插它卡、但装了营业厅 App）单独定时刷新的开关与间隔（分钟）。 */
-    static final String KEY_NO_SIM_AUTO = "nosim_auto";
-    static final String KEY_NO_SIM_INTERVAL = "nosim_interval";
-    static final int DEFAULT_NO_SIM_INTERVAL = 60;
-
     /** 广电小程序接口登录态：sessionId 与手机号（短信验证登录获得）。 */
     static final String KEY_CBN_SESSION = "cbn_session";
     static final String KEY_CBN_PHONE = "cbn_phone";
