@@ -464,29 +464,15 @@ private fun App() {
         modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
         containerColor = colors.background,
         topBar = {
-            val dc = detailCarrier
-            if (dc != null) {
-                com.itos.coui.topappbar.TopAppBar(
-                    title = { T(dc, CouiTextKind.TopBar) },
-                    navigationIcon = {
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape).clickable { detailCarrier = null },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            VIcon(CouiIcons.Filled.Back, 22.dp, colors.onSurface)
-                        }
-                    },
-                )
-            } else {
-                CollapsingTopAppBar(
-                    state = header,
-                    searchState = search,
-                    title = titles[tab],
-                    color = colors.onSurface,
-                    backgroundColor = colors.background,
-                    dark = dark,
-                )
-            }
+            // 统一 COUI 折叠标题栏：二级页只是换标题，保持折叠/搜索规范
+            CollapsingTopAppBar(
+                state = header,
+                searchState = search,
+                title = detailCarrier ?: titles[tab],
+                color = colors.onSurface,
+                backgroundColor = colors.background,
+                dark = dark,
+            )
         },
         bottomBar = {
             if (detailCarrier != null) return@Scaffold
@@ -654,6 +640,14 @@ private fun CarrierDetailTab(
 ) {
     val isUnicom = carrier.contains("联通")
     val isCbn = carrier.contains("广电")
+
+    Group {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Back) },
+            summary = { T("返回概览", CouiTextKind.ItemSummary) },
+            onClick = onBack,
+        ) { T("返回") }
+    }
 
     if (isUnicom) {
         Group(title = "套餐与余量") {
