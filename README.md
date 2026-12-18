@@ -2,7 +2,7 @@
 
 # 💰 通知栏话费插件
 
-### LSPosed 模块 · 在通知面板显示话费/流量，联通可读已用/总量/套餐等 · COUI 风格界面
+### LSPosed 模块 · 在通知面板显示话费/流量 · 联通 / 广电 / 移动接口取数 · COUI 风格界面
 
 [![Download APK](https://img.shields.io/badge/下载_APK-Releases-00F2FE?style=for-the-badge&logo=android&logoColor=white&labelColor=12151D)](https://github.com/NanalyCollins/notification-bill-plugin/releases/latest)
 [![Version](https://img.shields.io/github/v/release/NanalyCollins/notification-bill-plugin?include_prereleases&label=Release&color=7BD5FF&style=for-the-badge&labelColor=12151D)](https://github.com/NanalyCollins/notification-bill-plugin/releases/latest)
@@ -12,7 +12,7 @@
 
 </div>
 
-把手机通知面板里「手机管家」那两行，改写成你自己的**话费 / 剩余流量**；联通用户还能读 **已用流量 / 总量 / 套餐 / 语音 / 积分 / 星级**，并支持桌面小组件。
+把手机通知面板里「手机管家」那两行，改写成你自己的**话费 / 剩余流量**。**联通 / 广电 / 移动**三家都走官方接口（联通 Cookie、广电小程序短信登录、移动网页 Cookie），可读**已用 / 总量 / 套餐 / 逐包明细 / 语音 / 积分 / 星级**，并支持桌面小组件。
 
 > 数据来源按运营商区分：**联通** App 接口(Cookie)｜**广电** 微信小程序接口(短信登录，含逐包明细)｜**移动** 网页接口(wx.10086.cn，AES)｜其它运营商走无障碍读屏。
 
@@ -24,7 +24,7 @@
 | 📊 **联通富信息** | 已用流量 / 总量 / 已用百分比 / 套餐名 / 逐包明细 / 剩余语音 / 短信 / 积分 / 星级 |
 | 📶 **多运营商** | 卡1/卡2 分别显示；联通/广电/移动各自走接口，其它运营商走无障碍；按运营商自适应 |
 | 🧩 **桌面小组件** | 4×2 网格，字段可自定义；卡1/卡2 可分别纳入 |
-| 🔄 **后台自动刷新** | 联通接口由常驻 SystemUI 侧定时拉取（后台/锁屏也刷）；其它运营商按间隔前台刷新 |
+| 🔄 **后台自动刷新** | 联通 / 广电 / 移动都由常驻 SystemUI 侧定时拉取（后台、锁屏也刷）；未插卡运营商另有独立开关与间隔 |
 | 📈 **流量统计** | 记录剩余流量趋势、区间用量、最近记录（按时间排序、按运营商去重） |
 | 🎨 **COUI 界面** | 基于 COUI-Kit，跟随系统深浅色 |
 | 🔔 **更新提示** | 打开即检查新版本，弹窗展示更新内容（发布者标记时才强制更新） |
@@ -34,7 +34,7 @@
 1. 手机已 Root（KernelSU / Magisk），已装 **LSPosed**。
 2. 从 [Releases](https://github.com/NanalyCollins/notification-bill-plugin/releases/latest) 下载最新 `通知栏话费插件-vX.Y.Z-coui.apk` 安装。
 3. 在 **LSPosed 中启用本模块，作用域勾选 `com.android.systemui`**（必须），重启 SystemUI。
-4. 打开 App：设置里「读取联通 Cookie」获取登录态；按需开启无障碍（用于其它运营商读屏）。
+4. 打开 App：设置里获取登录态 —— 「从联通 App 读取 Cookie」、「广电接口登录」（短信验证码）、「移动网页登录」（浏览器登录后读 Cookie 或粘贴）；按需开启无障碍（用于其它运营商读屏）。
 
 > **适配：OriginOS 6 / OriginOS 7（vivo）** —— 通知面板（系统化话费/流量改写）与富信息在 OriginOS 6、7 上验证可用。
 > 其它系统：仅显示通知横幅（常驻通知里的运营商话费/流量提示），不改写通知面板。
@@ -52,6 +52,8 @@ sh build_coui.sh
 ```
 
 依赖：COUI-Kit `17.0.1-alpha1`（JitPack，MPL-2.0，见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)），AndroidX/Compose。
+
+发布构建开启 R8（`isMinifyEnabled=true` + keep 规则保住 Xposed 入口），仅打包 **arm64-v8a**，APK 约 2.6 MB。
 
 ## 目录结构
 
@@ -92,5 +94,5 @@ LICENSE                  # Apache-2.0
 | 其它运营商 | 无障碍读屏（拉起营业厅 App → 读屏 → 自动关闭） | 无需登录 | 仅话费 + 剩余流量 |
 
 - 设置页有「广电接口登录」「移动网页登录」入口（可短信登录或直接粘贴 Cookie）；
-- 概览顶部「登录状态」卡显示 联通/广电 状态（有效/需登录 + 最近同步时间）；
-- 后台刷新：联通由 SystemUI 侧定时（不被冻结）；广电/移动在 App 进程周期性刷新。
+- 概览顶部「登录状态」卡显示 联通 / 广电 / 移动 状态（有效 / 需登录或过期 + 最近同步时间）；
+- 后台刷新：联通、广电、移动均由 SystemUI 侧定时（不被冻结）；未插卡运营商按自己的开关与间隔刷新。
