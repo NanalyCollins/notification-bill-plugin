@@ -10,7 +10,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.security.MessageDigest;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -37,13 +36,70 @@ final class CmccWeb {
     static final String LRSBH = "ZS93dUFVa2kzaEpQSjM0SG55MUFDdz09";
     static final String UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36";
 
+    private static android.os.Handler sHandler;
+    private static boolean sRunning;
+
     private CmccWeb() {}
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
     }
 
-    // ---------- AES / hex / md5 ----------
+    /** 间隔（分钟）：卡2 的刷新频率（KEY_API_INTERVAL2）。 */
+    static long intervalMs(Context c) {
+        int m = Common.DEFAULT_API_INTERVAL;
+        try {
+            SharedPreferences sp = prefs(c);
+            m = sp.getInt(Common.KEY_API_INTERVAL2, sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
+        } catch (Throwable ignored) {}
+        if (m < 1) m = 1;
+        if (m > 1440) m = 1440;
+        return m * 60L * 1000L;
+    }
+
+    /** SystemUI 侧定时拉移动余量（常驻不被冻结）。 */
+    static void schedule(final Context ctx) {
+        if (sRunning) return;
+        sRunning = true;
+        if (sHandler == null) sHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        sHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    SharedPreferences sp = prefs(ctx);
+                    boolean auto = sp.getBoolean(Common.KEY_AUTO_ON, true);
+                    String cookie = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
+                    if (auto && cookie != null && !cookie.isEmpty()) {
+                        new Thread(new Runnable() { @Override public void run() {
+                            try { sync(ctx); } catch (Throwable ignored) {}
+                        }}, "balbar-cmcc").start();
+                    }
+                } catch (Throwable ignored) {}
+                sHandler.postDelayed(this, intervalMs(ctx));
+            }
+        }, intervalMs(ctx));
+    }
+
+    static void restart(final Context ctx) {
+        try { if (sHandler != null) sHandler.removeCallbacksAndMessages(null); } catch (Throwable ignored) {}
+        sRunning = false;
+        schedule(ctx);
+    }
+
+    /** App 侧：把移动 Cookie 推给 SystemUI（只在变化时推，避免回环）。 */
+    static void pushCookieToSystemUi(Context ctx) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String ck = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
+            if (ck.equals(sp.getString("cmcc_pushed", ""))) return;
+            android.content.Intent i = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+            i.putExtra(Common.EXTRA_CMCC_COOKIE, ck);
+            ctx.sendBroadcast(i);
+            sp.edit().putString("cmcc_pushed", ck).apply();
+            Log.i(TAG, "pushed cmcc cookie to SystemUI len=" + ck.length());
+        } catch (Throwable t) { Log.w(TAG, "push cookie fail", t); }
+    }
+
+    // ---------- AES / hex ----------
     private static byte[] fromHex(String s) {
         int n = s.length() / 2;
         byte[] b = new byte[n];
@@ -91,6 +147,14 @@ final class CmccWeb {
         return "";
     }
 
+    /** 粘贴时常带 "Cookie: " 前缀，去掉它。 */
+    static String clean(String ck) {
+        if (ck == null) return "";
+        String c = ck.trim();
+        if (c.regionMatches(true, 0, "cookie:", 0, 7)) c = c.substring(7).trim();
+        return c;
+    }
+
     private static String risk(String cookie) {
         try {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("riskToken=([^;]+)").matcher(cookie);
@@ -99,7 +163,6 @@ final class CmccWeb {
         return "";
     }
 
-    /** 通用请求：返回 (status, body, setCookie) 用 StringBuilder[3] 传回 */
     private static String req(String method, String path, String body, String ctype,
                               String cookie, String csrf, StringBuilder setCookieOut) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
@@ -147,15 +210,15 @@ final class CmccWeb {
     static boolean sendCode(Context ctx, String phone) {
         try {
             SharedPreferences sp = prefs(ctx);
-            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            String cookie = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
             String csrf = fetchCsrf(cookie);
             String r = risk(cookie);
             String body = "telephone=" + URLEncoder.encode(enc(phone), "UTF-8")
                     + "&riskToken=" + URLEncoder.encode(r, "UTF-8");
             String resp = req("POST", API_SEND, body, "application/x-www-form-urlencoded", cookie, csrf, null);
-            String dec = dec(resp.trim());
-            Log.i(TAG, "sendCode => " + dec);
-            return dec.contains("\"status\":\"0\"") || dec.contains("短信下发成功");
+            String d = dec(resp.trim());
+            Log.i(TAG, "sendCode => " + d);
+            return d.contains("\"status\":\"0\"") || d.contains("短信下发成功");
         } catch (Throwable t) { Log.w(TAG, "sendCode", t); return false; }
     }
 
@@ -163,7 +226,7 @@ final class CmccWeb {
     static boolean login(Context ctx, String phone, String code) {
         try {
             SharedPreferences sp = prefs(ctx);
-            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            String cookie = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
             String csrf = fetchCsrf(cookie);
             String r = risk(cookie);
             String json = "{"
@@ -184,6 +247,7 @@ final class CmccWeb {
                 sp.edit().putString(Common.KEY_CMCC_COOKIE, mergeCookie(cookie, sc.toString())).apply();
                 Log.i(TAG, "set-cookie captured len=" + sc.length());
             }
+            pushCookieToSystemUi(ctx);
             return resp != null && (resp.contains("000000") || resp.contains("L60006") || resp.contains("成功"));
         } catch (Throwable t) { Log.w(TAG, "login", t); return false; }
     }
@@ -211,13 +275,17 @@ final class CmccWeb {
     static boolean sync(Context ctx) {
         try {
             SharedPreferences sp = prefs(ctx);
-            String cookie = sp.getString(Common.KEY_CMCC_COOKIE, "");
+            String cookie = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
             if (cookie.isEmpty()) return false;
             String csrf = fetchCsrf(cookie);
             String path = API_MARGIN + "?t=" + System.currentTimeMillis();
             String resp = req("POST", path, "{}", "application/json", cookie, csrf, null);
             String json = dec(resp.trim());
-            if (json.isEmpty()) { Log.w(TAG, "empty dec; raw head=" + resp.substring(0, Math.min(60, resp.length()))); return false; }
+            if (json.isEmpty()) {
+                sp.edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
+                Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
+                return false;
+            }
             Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));
             String flow = grab(json, "planRemian", "remainNum");
             String flowSum = grab(json, "planRemian", "sumNum");
@@ -226,6 +294,14 @@ final class CmccWeb {
                     .putString(Common.KEY_CMCC_BALANCE, flowSum)
                     .putString(Common.KEY_CMCC_LAST, String.valueOf(System.currentTimeMillis()))
                     .putBoolean(Common.KEY_CMCC_OK, true).apply();
+            try {
+                if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
+                android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+                b.putExtra(Common.EXTRA_BALANCE2, flowSum);
+                b.putExtra(Common.EXTRA_REMAIN2, flow);
+                b.putExtra(Common.EXTRA_ENABLED, true);
+                ctx.sendBroadcast(b);
+            } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }
