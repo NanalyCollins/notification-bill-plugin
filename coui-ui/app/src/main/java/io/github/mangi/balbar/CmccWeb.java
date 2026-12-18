@@ -30,6 +30,9 @@ final class CmccWeb {
     static final String API_SEND = "/website/bind/sendMsg";
     static final String API_LOGIN = "/website/bind/bindAccount/new";
     static final String API_MARGIN = "/website/uniApi/getNewMarginInfo";
+    static final String API_HOME = "/website/spa/main/newHome";
+    static final String API_PLAN = "/website/serviceMargin/getMainPlan";        // GET，套餐名
+    static final String API_QUERY = "/website/uniApi/getMarginQueryInfo";        // POST，逐包明细
     static final String API_PAGE = "/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id=";
     static final String KEY = "1234123412ABCDEF";
     static final String IV = "ABCDEF1234123412";
@@ -139,12 +142,47 @@ final class CmccWeb {
         return sb.toString();
     }
 
+    /** csrf 取法（登录后绑定页会变成重绑页、没有 csrf，所以先查个人主页）。 */
     private static String fetchCsrf(String cookie) {
+        // 1) 个人主页：HTML 里的 "csrf":"xxxx"（可能带 \ 转义，用宽松解析）
+        try {
+            String h = req("GET", API_HOME, null, null, cookie, null, null);
+            String v = pickCsrf(h);
+            Log.i(TAG, "csrf(home) htmllen=" + h.length() + " len=" + v.length());
+            if (!v.isEmpty()) return v;
+        } catch (Throwable t) { Log.w(TAG, "csrf home", t); }
+        // 2) 绑定登录页：csrf = 'xxxx'
         try {
             String h = req("GET", API_PAGE, null, null, cookie, null, null);
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("csrf\\s*=\\s*'([^']+)'").matcher(h);
-            if (m.find()) return m.group(1);
-        } catch (Throwable t) { Log.w(TAG, "csrf", t); }
+            if (m.find()) { Log.i(TAG, "csrf(bind)=" + m.group(1)); return m.group(1); }
+        } catch (Throwable t) { Log.w(TAG, "csrf bind", t); }
+        return "";
+    }
+
+    /** 从 HTML/JS 文本里抠 csrf 值（csrf":"xxx" 或 csrf: "xxx"，允许反斜杠转义）。 */
+    private static String pickCsrf(String h) {
+        if (h == null) return "";
+        int i = h.indexOf("csrf");
+        while (i >= 0) {
+            int c = h.indexOf(':', i);
+            if (c > i && c - i < 16) {
+                int s = c + 1;
+                while (s < h.length()) {
+                    char ch = h.charAt(s);
+                    if (ch == '"' || ch == '\'' || ch == '\\' || ch == ' ') s++;
+                    else break;
+                }
+                int e = s;
+                while (e < h.length()) {
+                    char ch = h.charAt(e);
+                    if (Character.isLetterOrDigit(ch) || ch == '_' || ch == '-') e++;
+                    else break;
+                }
+                if (e - s >= 8) return h.substring(s, e);
+            }
+            i = h.indexOf("csrf", i + 4);
+        }
         return "";
     }
 
@@ -172,7 +210,7 @@ final class CmccWeb {
         c.setConnectTimeout(15000);
         c.setReadTimeout(20000);
         c.setRequestProperty("User-Agent", UA);
-        c.setRequestProperty("Referer", BASE + API_PAGE);
+        c.setRequestProperty("Referer", BASE + API_HOME);
         c.setRequestProperty("Origin", BASE);
         if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         if (csrf != null && !csrf.isEmpty()) {
@@ -289,17 +327,66 @@ final class CmccWeb {
                 return false;
             }
             Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));
-            String flow = grab(json, "planRemian", "remainNum");
-            String flowSum = grab(json, "planRemian", "sumNum");
-            String voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
-            sp.edit().putString(Common.KEY_CMCC_REMAIN, flow)
-                    .putString(Common.KEY_CMCC_BALANCE, flowSum)
+
+            String flow = "", total = "", used = "", pct = "", voice = "";
+            try {
+                org.json.JSONObject root = new org.json.JSONObject(json);
+                org.json.JSONObject rd = root.optJSONObject("data").optJSONObject("resultData");
+                org.json.JSONObject pf = rd.optJSONObject("planRemianFlowInfo");
+                org.json.JSONObject pr = pf.optJSONObject("planRemian");
+                if (pr != null) {
+                    flow = pr.optString("remainNum", "");
+                    total = pr.optString("sumNum", "");
+                    used = pr.optString("usedNum", "");
+                    double t = num(total), u = num(used);
+                    if (t > 0) pct = String.valueOf((int) Math.round(u * 100 / t));
+                }
+                org.json.JSONObject vf = rd.optJSONObject("planRemianVoiceInfo");
+                if (vf != null && vf.optJSONObject("planRemian") != null)
+                    voice = vf.optJSONObject("planRemian").optString("remainNum", "");
+                if (total.isEmpty()) {   // 兜底：老解析
+                    flow = grab(json, "planRemian", "remainNum");
+                    total = grab(json, "planRemian", "sumNum");
+                    voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
+                }
+            } catch (Throwable ignored) {}
+
+            // 套餐名（GET getMainPlan）
+            String pack = "";
+            try {
+                String pr = dec(req("GET", API_PLAN + "?t=" + System.currentTimeMillis(), null, null, cookie, csrf, null).trim());
+                if (!pr.isEmpty()) {
+                    org.json.JSONObject o = new org.json.JSONObject(pr).optJSONObject("object");
+                    if (o != null && o.optJSONObject("resultData") != null) {
+                        org.json.JSONObject rdd = o.optJSONObject("resultData");
+                        pack = rdd.optString("curPlanName", rdd.optString("planName", ""));
+                    }
+                }
+            } catch (Throwable t) { Log.w(TAG, "plan", t); }
+
+            // 逐包明细（POST getMarginQueryInfo）
+            String pkgs = "";
+            try {
+                String qr = dec(req("POST", API_QUERY + "?t=" + System.currentTimeMillis(), "{}", "application/json", cookie, csrf, null).trim());
+                if (!qr.isEmpty()) pkgs = parsePkgs(qr);
+            } catch (Throwable t) { Log.w(TAG, "query", t); }
+
+            SharedPreferences.Editor ed = sp.edit();
+            ed.putString(Common.KEY_CMCC_REMAIN, flow)
                     .putString(Common.KEY_CMCC_LAST, String.valueOf(System.currentTimeMillis()))
-                    .putBoolean(Common.KEY_CMCC_OK, true).apply();
+                    .putBoolean(Common.KEY_CMCC_OK, true);
+            if (!total.isEmpty()) ed.putString(Common.KEY_CMCC_TOTAL, total + "MB");
+            if (!used.isEmpty()) ed.putString(Common.KEY_CMCC_USED, used + "MB");
+            if (!pct.isEmpty()) ed.putString(Common.KEY_CMCC_PCT, pct);
+            if (!voice.isEmpty()) ed.putString(Common.KEY_CMCC_VOICE, voice);
+            if (!pack.isEmpty()) ed.putString(Common.KEY_CMCC_PACK, pack);
+            if (!pkgs.isEmpty()) ed.putString(Common.KEY_CMCC_PKGS, pkgs);
+            ed.putString(Common.KEY_CMCC_BALANCE, total);
+            ed.apply();
             try {
                 if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
                 android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-                b.putExtra(Common.EXTRA_BALANCE2, flowSum);
+                b.putExtra(Common.EXTRA_BALANCE2, total);
                 b.putExtra(Common.EXTRA_REMAIN2, flow);
                 b.putExtra(Common.EXTRA_ENABLED, true);
                 ctx.sendBroadcast(b);
@@ -307,6 +394,52 @@ final class CmccWeb {
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }
+    }
+
+    /** 解析逐包明细：planName|已用/总量|百分比，每行一个（单位 MB 转 GB）。 */
+    private static String parsePkgs(String qr) {
+        try {
+            org.json.JSONObject root = new org.json.JSONObject(qr);
+            org.json.JSONObject rd = root.optJSONObject("data").optJSONObject("resultData");
+            org.json.JSONObject list = rd.optJSONObject("planRemianFlowList");
+            org.json.JSONArray flows = list.optJSONArray("planRemianFlow");
+            if (flows == null) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < flows.length(); i++) {
+                org.json.JSONObject f = flows.optJSONObject(i);
+                if (f == null) continue;
+                int flowtype = f.optInt("flowtype", 0);
+                org.json.JSONArray infos = f.optJSONArray("planRemianFlowInfo");
+                if (infos == null) continue;
+                for (int j = 0; j < infos.length(); j++) {
+                    org.json.JSONObject pi = infos.optJSONObject(j);
+                    if (pi == null) continue;
+                    String name = pi.optString("planName", "");
+                    if (name.isEmpty()) continue;
+                    org.json.JSONArray fi = pi.optJSONArray("flowInfo");
+                    if (fi == null || fi.length() == 0) continue;
+                    org.json.JSONObject fo = fi.optJSONObject(0);
+                    if (fo == null) continue;
+                    double usedMb = num(fo.optString("usedRes", "0"));
+                    double totalMb = num(fo.optString("totalRes", "0"));
+                    if (totalMb <= 0) continue;
+                    int pct = (int) Math.round(usedMb * 100 / totalMb);
+                    String line = (flowtype == 0 ? "" : "[定向] ") + name
+                            + "|" + String.format(java.util.Locale.US, "%.2fG / %.2fG", usedMb / 1024, totalMb / 1024)
+                            + "|" + pct + "%";
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(line);
+                }
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            Log.w(TAG, "parsePkgs", t);
+            return "";
+        }
+    }
+
+    private static double num(String v) {
+        try { return Double.parseDouble(v); } catch (Throwable t) { return 0; }
     }
 
     /** 极简 JSON 取值：找包含给定 key 的对象里的字段（逐层定位）。 */

@@ -129,6 +129,13 @@ final class Common {
     static final String KEY_CMCC_BALANCE = "cmcc_balance";
     static final String KEY_CMCC_LAST = "cmcc_last";
     static final String KEY_CMCC_OK = "cmcc_ok";
+    /** 移动富信息（对齐联通）：套餐名 / 已用 / 总量 / 百分比 / 语音 / 逐包明细。 */
+    static final String KEY_CMCC_PACK = "cmcc_pack";
+    static final String KEY_CMCC_USED = "cmcc_used";
+    static final String KEY_CMCC_TOTAL = "cmcc_total";
+    static final String KEY_CMCC_PCT = "cmcc_pct";
+    static final String KEY_CMCC_VOICE = "cmcc_voice";
+    static final String KEY_CMCC_PKGS = "cmcc_pkgs";
     static final String EXTRA_CMCC_COOKIE = "cmcc_cookie";
 
     private Common() {

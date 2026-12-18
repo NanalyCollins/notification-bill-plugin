@@ -166,6 +166,12 @@ data class UiState(
     val noSimInterval: String,
     val cmccOk: Boolean,
     val cmccLast: String,
+    val cmccPack: String,
+    val cmccUsed: String,
+    val cmccTotal: String,
+    val cmccPct: String,
+    val cmccVoice: String,
+    val cmccPkgs: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -210,6 +216,12 @@ private fun readState(ctx: Context): UiState {
         noSimInterval = sp.getInt(Common.KEY_NO_SIM_INTERVAL, Common.DEFAULT_NO_SIM_INTERVAL).toString(),
         cmccOk = sp.getBoolean(Common.KEY_CMCC_OK, false),
         cmccLast = g(Common.KEY_CMCC_LAST, ""),
+        cmccPack = g(Common.KEY_CMCC_PACK, ""),
+        cmccUsed = g(Common.KEY_CMCC_USED, ""),
+        cmccTotal = g(Common.KEY_CMCC_TOTAL, ""),
+        cmccPct = g(Common.KEY_CMCC_PCT, ""),
+        cmccVoice = g(Common.KEY_CMCC_VOICE, ""),
+        cmccPkgs = g(Common.KEY_CMCC_PKGS, ""),
     )
 }
 
@@ -737,7 +749,43 @@ private fun CarrierDetailTab(
         }
     }
 
-    if (!isUnicom && !isCbn) {
+    if (carrier.contains("移动")) {
+        Group(title = "套餐与余量") {
+            if (state.cmccPack.isNotEmpty()) {
+                Item(icon = { VIcon(CouiIcons.Filled.Grid) },
+                    summary = { T("套餐", CouiTextKind.ItemSummary) }) { T(state.cmccPack) }
+                RowDivider()
+            }
+            Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
+                summary = { T("已用流量", CouiTextKind.ItemSummary) },
+                trailing = { T(state.cmccUsed + (if (state.cmccPct.isNotEmpty()) " · " + state.cmccPct + "%" else ""), CouiTextKind.ItemValue) }) { T("已用") }
+            RowDivider()
+            Item(icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+                summary = { T("总量", CouiTextKind.ItemSummary) },
+                trailing = { T(state.cmccTotal, CouiTextKind.ItemValue) }) { T("总量") }
+        }
+        val mPkgs = state.cmccPkgs.split("\n").filter { it.isNotBlank() }
+        if (mPkgs.isNotEmpty()) {
+            Group(title = "逐包明细") {
+                mPkgs.forEachIndexed { i, line ->
+                    if (i > 0) RowDivider()
+                    val seg = line.split("|")
+                    Item(
+                        icon = { VIcon(CouiIcons.Filled.CloudData) },
+                        summary = { T(seg.getOrElse(1) { "" }, CouiTextKind.ItemSummary) },
+                        trailing = { T(seg.getOrElse(2) { "" }, CouiTextKind.ItemValue) },
+                    ) { T(seg.getOrElse(0) { "" }) }
+                }
+            }
+        }
+        if (state.cmccVoice.isNotEmpty()) {
+            Group(title = "其它信息") {
+                Item(icon = { VIcon(CouiIcons.Filled.Phone) }, trailing = { T(state.cmccVoice + " 分钟", CouiTextKind.ItemValue) }) { T("剩余语音") }
+            }
+        }
+    }
+
+    if (!isUnicom && !isCbn && !carrier.contains("移动")) {
         Group(title = "说明") {
             Item(icon = { VIcon(CouiIcons.Filled.CloudData) },
                 summary = { T("该运营商仅提供话费与剩余流量", CouiTextKind.ItemSummary) }) { T("无更多明细") }

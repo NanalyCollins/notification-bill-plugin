@@ -76,7 +76,8 @@ final class CarrierAuto {
             // 未到间隔：本次不读未插卡运营商
         } else {
             for (String p : new String[]{CBN, CMCC, CTCC}) {
-                if (!ops.contains(nickOf(p)) && installed(ctx, p)) others.add(p);
+                // 未插卡也可能已通过接口登录（移动 Cookie / 广电 session），此时不需要营业厅 App
+                if (!ops.contains(nickOf(p)) && (installed(ctx, p) || hasLogin(nsp, p))) others.add(p);
             }
             if (doNoSim) nsp.edit().putLong("nosim_last", now).apply();
         }
@@ -108,8 +109,11 @@ final class CarrierAuto {
         }
 
         // 其它运营商：拉起 → 等无障碍读出 → 关闭
+        android.content.SharedPreferences msp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         for (String p : others) {
-            if (p.equals(UNICOM) || !installed(ctx, p)) continue;
+            if (p.equals(UNICOM)) continue;
+            // 已有接口登录态时，不必装营业厅 App 也能拉（移动 Cookie / 广电 session）
+            if (!installed(ctx, p) && !hasLogin(msp, p)) continue;
             if (CMCC.equals(p)) {
                 try {
                     if (CmccWeb.sync(ctx)) { Log.i(TAG, "cmcc via web api (no app launch)"); continue; }
@@ -120,6 +124,10 @@ final class CarrierAuto {
                 try {
                     if (CbnApi.sync(ctx)) { Log.i(TAG, "cbn via api (no app launch)"); continue; }
                 } catch (Throwable t) { Log.w(TAG, "cbn api", t); }
+            }
+            if (!installed(ctx, p)) {   // 没装 App 且接口也没拉到（上面 sync 失败）就跳过
+                Log.i(TAG, "skip " + p + " (not installed, api failed)");
+                continue;
             }
             boolean wasRunning = running(p);
             long before = StatsStore.raw(ctx).length();
@@ -156,6 +164,22 @@ final class CarrierAuto {
     /**
      * 已插卡运营商的「未插卡 App」记录要清掉（避免插卡后仍重复显示一份）。
      */
+    /** 该运营商是否已有接口登录态（移动 Cookie / 广电 session），有就不必装 App 也能拉。 */
+    static boolean hasLogin(android.content.SharedPreferences sp, String pkg) {
+        try {
+            if (CMCC.equals(pkg)) {
+                String ck = sp.getString(Common.KEY_CMCC_COOKIE, "");
+                return ck != null && !ck.trim().isEmpty();
+            }
+            if (CBN.equals(pkg)) {
+                String sid = sp.getString(Common.KEY_CBN_SESSION, "");
+                return sid != null && !sid.trim().isEmpty();
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     static void pruneNoSim(Context ctx, Set<String> ops) {
         android.content.SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         String raw = sp.getString(Common.KEY_NO_SIM_APPS, "");
