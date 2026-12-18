@@ -114,6 +114,11 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.getBooleanExtra("check_update", false)) {
             window.decorView.postDelayed({ Updater.check(this) }, 500)
         }
+        // 启动时把 广电 session / 移动 cookie 推给 SystemUI，让它们在常驻侧定时刷新
+        window.decorView.postDelayed({
+            try { CbnApi.pushSessionToSystemUi(this) } catch (_: Throwable) {}
+            try { CmccWeb.pushCookieToSystemUi(this) } catch (_: Throwable) {}
+        }, 2000)
         setContent { CouiTheme { App() } }
     }
 }
@@ -157,6 +162,10 @@ data class UiState(
     val cbnVoice: String,
     val cbnPack: String,
     val cbnPkgs: String,
+    val noSimAuto: Boolean,
+    val noSimInterval: String,
+    val cmccOk: Boolean,
+    val cmccLast: String,
 )
 
 private fun readState(ctx: Context): UiState {
@@ -197,6 +206,10 @@ private fun readState(ctx: Context): UiState {
         cbnVoice = g(Common.KEY_CBN_VOICE, ""),
         cbnPack = g(Common.KEY_CBN_PACK, ""),
         cbnPkgs = g(Common.KEY_CBN_PKGS, ""),
+        noSimAuto = sp.getBoolean(Common.KEY_NO_SIM_AUTO, true),
+        noSimInterval = sp.getInt(Common.KEY_NO_SIM_INTERVAL, Common.DEFAULT_NO_SIM_INTERVAL).toString(),
+        cmccOk = sp.getBoolean(Common.KEY_CMCC_OK, false),
+        cmccLast = g(Common.KEY_CMCC_LAST, ""),
     )
 }
 
@@ -358,6 +371,7 @@ private fun App() {
     var fsuffix by remember(ver) { mutableStateOf(state.fsuffix) }
     var interval1 by remember(ver) { mutableStateOf(state.interval1) }
     var interval2 by remember(ver) { mutableStateOf(state.interval2) }
+    var noSimIv by remember(ver) { mutableStateOf(state.noSimInterval) }
     var enabled by remember(ver) { mutableStateOf(state.enabled) }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -399,9 +413,12 @@ private fun App() {
         val iv2 = interval2.trim().toIntOrNull()?.coerceIn(1, 1440) ?: 30
         interval1 = iv1.toString()
         interval2 = iv2.toString()
+        val iv3 = noSimIv.trim().toIntOrNull()?.coerceIn(1, 1440) ?: 60
+        noSimIv = iv3.toString()
         ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
             .putInt(Common.KEY_API_INTERVAL1, iv1)
             .putInt(Common.KEY_API_INTERVAL2, iv2)
+            .putInt(Common.KEY_NO_SIM_INTERVAL, iv3)
             .apply()
         Ui.reschedule(ctx)
         toast("刷新频率已保存：卡1 $iv1 分钟 / 卡2 $iv2 分钟")
@@ -484,11 +501,14 @@ private fun App() {
                 1 -> StatsTab(snaps, range, onRange = { range = it }, dark = dark)
                 else -> SettingsTab(
                     state.carrier1, state.carrier2, prefix, suffix, fprefix, fsuffix, interval1, interval2, enabled, state.autoOn, state.autoOpen,
+                    state.noSimAuto, noSimIv,
                     onPrefix = { prefix = it }, onSuffix = { suffix = it },
                     onFprefix = { fprefix = it }, onFsuffix = { fsuffix = it },
                     onInterval1 = { interval1 = it }, onInterval2 = { interval2 = it }, onEnabled = { enabled = it },
                     onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); Ui.reschedule(ctx); ver++ },
                     onToggleAutoOpen = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON_OPEN, v).apply(); ver++ },
+                    onNoSimInterval = { noSimIv = it },
+                    onToggleNoSimAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_NO_SIM_AUTO, v).apply(); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
                     onCheckUpdate = { doCheck(false) },
@@ -539,6 +559,12 @@ private fun OverviewTab(
                 summary = { T(if (state.cbnOk) "有效（最近拉取成功）" else "未登录 / 需短信登录", CouiTextKind.ItemSummary) },
                 trailing = { T(if (state.cbnLast.isNotEmpty()) fmtTime(state.cbnLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
             ) { T("广电状态") }
+            RowDivider()
+            Item(
+                icon = { VIcon(CouiIcons.Filled.CloudData) },
+                summary = { T(if (state.cmccOk) "有效（最近拉取成功）" else "无 Cookie / 已过期", CouiTextKind.ItemSummary) },
+                trailing = { T(if (state.cmccLast.isNotEmpty()) fmtTime(state.cmccLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
+            ) { T("移动状态") }
         }
     }
 
@@ -855,9 +881,11 @@ private fun SettingsTab(
     carrier1: String, carrier2: String,
     prefix: String, suffix: String, fprefix: String, fsuffix: String,
     interval1: String, interval2: String, enabled: Boolean, autoOn: Boolean, autoOpen: Boolean,
+    noSimAuto: Boolean, noSimInterval: String,
     onPrefix: (String) -> Unit, onSuffix: (String) -> Unit,
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
     onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit, onToggleAutoOpen: (Boolean) -> Unit,
+    onNoSimInterval: (String) -> Unit, onToggleNoSimAuto: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
     onReadCookie: () -> Unit, onOpenA11y: () -> Unit, onCheckUpdate: () -> Unit, onShowLicense: () -> Unit,
 ) {
@@ -905,6 +933,14 @@ private fun SettingsTab(
         InputItem("卡1 · ${carrier1.ifBlank { "未知" }} 刷新频率（分钟）", interval1, onInterval1, dark, CouiIcons.Filled.Phone)
         RowDivider()
         InputItem("卡2 · ${carrier2.ifBlank { "未知" }} 刷新频率（分钟）", interval2, onInterval2, dark, CouiIcons.Filled.Phone)
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T(if (noSimAuto) "未插卡运营商按下方间隔单独刷新" else "不再刷新未插卡运营商", CouiTextKind.ItemSummary) },
+            trailing = { Switch(checked = noSimAuto, onCheckedChange = onToggleNoSimAuto, dark = dark) },
+        ) { T("未插卡运营商自动刷新") }
+        RowDivider()
+        InputItem("未插卡运营商刷新频率（分钟）", noSimInterval, onNoSimInterval, dark, CouiIcons.Filled.Phone)
         RowDivider()
         Item(icon = { VIcon(CouiIcons.Filled.SafeBox) }, onClick = onSaveInterval) {
             T("保存更新间隔并刷新")

@@ -104,7 +104,7 @@ final class Bar {
         });
     }
 
-    private static void hookSetSimcardFlow() {
+        private static void hookSetSimcardFlow() {
         final String[] names = {
                 "com.vivo.systemui.statusbar.phone.VivoStatusBarEx",
                 "com.vivo.systemui.statusbar.network.VivoFlowDisplayView",
@@ -201,7 +201,7 @@ final class Bar {
         if (!m.find()) return "";
         String c = m.group(1);
         if (c == null) return "";
-        c = c.replace('\u00a0', ' ').trim();
+        c = c.replace(' ', ' ').trim();
         // 只保留运营商名，避免带进奇怪的符号
         return c.length() > 12 ? c.substring(0, 12).trim() : c;
     }
@@ -406,6 +406,25 @@ final class Bar {
                 log("selftest [" + text(0, str(i, "orig1")) + "] ["
                         + text(1, str(i, "orig2")) + "]");
             }
+            if (i.hasExtra(Common.EXTRA_API_COOKIE) && sApp != null) {
+                String ck = str(i, Common.EXTRA_API_COOKIE);
+                boolean on = i.getBooleanExtra(Common.EXTRA_API_ON, true);
+                String aid = str(i, Common.EXTRA_API_APPID);
+                SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                String oldCk = spx.getString(Common.KEY_API_COOKIE, "");
+                spx.edit()
+                        .putString(Common.KEY_API_COOKIE, ck)
+                        .putBoolean(Common.KEY_API_ON, on)
+                        .putString(Common.KEY_API_APPID, aid)
+                        .apply();
+                log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
+                // Cookie 未变化就不再触发同步（避免配置广播与 sync 互相回环导致 CPU 飙高）
+                if (!ck.equals(oldCk)) {
+                    UnicomApi.syncAsync(sApp, false);
+                } else {
+                    log("cookie unchanged, skip sync");
+                }
+            }
             if (i.hasExtra(Common.EXTRA_CMCC_COOKIE) && sApp != null) {
                 String ck2 = str(i, Common.EXTRA_CMCC_COOKIE);
                 SharedPreferences spm = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
@@ -432,25 +451,6 @@ final class Bar {
                     }}, "balbar-cbn").start();
                 }
             }
-            if (i.hasExtra(Common.EXTRA_API_COOKIE) && sApp != null) {
-                String ck = str(i, Common.EXTRA_API_COOKIE);
-                boolean on = i.getBooleanExtra(Common.EXTRA_API_ON, true);
-                String aid = str(i, Common.EXTRA_API_APPID);
-                SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                String oldCk = spx.getString(Common.KEY_API_COOKIE, "");
-                spx.edit()
-                        .putString(Common.KEY_API_COOKIE, ck)
-                        .putBoolean(Common.KEY_API_ON, on)
-                        .putString(Common.KEY_API_APPID, aid)
-                        .apply();
-                log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
-                // Cookie 未变化就不再触发同步（避免配置广播与 sync 互相回环导致 CPU 飙高）
-                if (!ck.equals(oldCk)) {
-                    UnicomApi.syncAsync(sApp, false);
-                } else {
-                    log("cookie unchanged, skip sync");
-                }
-            }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
@@ -460,7 +460,6 @@ final class Bar {
                 log("api interval = " + m + " min");
                 UnicomApi.restart(sApp);
                 try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
-                try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
             }
             save();
             log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]
@@ -476,42 +475,31 @@ final class Bar {
         return v == null ? "" : v.trim();
     }
 
-    /** 重新把 vivo 下发的原文走一遍 setSimcardFlow（用保存的原文重算）。 */
+    /** 反射调一次 VivoStatusBarEx.setSimcardFlow（参数会被改写），让面板当场刷新。 */
     private static void refreshFlow() {
         try {
-            String[] orig = sOrig.clone();
-            if ((orig[0] == null || orig[0].isEmpty()) && (orig[1] == null || orig[1].isEmpty())) return;
-            final String[] args = new String[]{
-                    orig[0] == null ? "" : orig[0],
-                    orig[1] == null ? "" : orig[1]
-            };
-            callSetSimcardFlow(args);
-        } catch (Throwable t) {
-            log("refreshFlow failed: " + t);
-        }
-    }
-
-    private static void callSetSimcardFlow(String[] args) {
-        try {
-            String[] names = {
-                    "com.vivo.systemui.statusbar.phone.VivoStatusBarEx",
-                    "com.vivo.systemui.statusbar.network.VivoFlowDisplayView",
-            };
-            for (String name : names) {
-                try {
-                    Class<?> cls = Class.forName(name, false, sCl);
-                    java.lang.reflect.Method[] ms = cls.getDeclaredMethods();
-                    for (java.lang.reflect.Method m : ms) {
-                        if (!"setSimcardFlow".equals(m.getName())) continue;
-                        m.setAccessible(true);
-                        m.invoke(null, (Object[]) args);
-                        return;
-                    }
-                } catch (Throwable ignored) {
+            Class<?> depCls = Class.forName("com.android.systemui.Dependency", false, sCl);
+            Object dep = depCls.getField("sDependency").get(null);
+            if (dep == null) return;
+            Class<?> barExCls = Class.forName(
+                    "com.vivo.systemui.statusbar.phone.VivoStatusBarEx", false, sCl);
+            Object ex = null;
+            for (java.lang.reflect.Method m : dep.getClass().getMethods()) {
+                if ("getDependencyInner".equals(m.getName()) && m.getParameterCount() == 1) {
+                    m.setAccessible(true);
+                    ex = m.invoke(dep, barExCls);
+                    break;
                 }
             }
+            if (ex == null) return;
+            if (sOrig[0].isEmpty() && sOrig[1].isEmpty()) return;   // 还没拿到过原文，等 vivo 自己刷新
+            java.lang.reflect.Method set = barExCls.getMethod(
+                    "setSimcardFlow", String.class, String.class);
+            set.setAccessible(true);
+            set.invoke(ex, sOrig[0], sOrig[1]);
+            log("flow refreshed");
         } catch (Throwable t) {
-            log("callSetSimcardFlow failed: " + t);
+            log("refreshFlow failed: " + t);
         }
     }
 }

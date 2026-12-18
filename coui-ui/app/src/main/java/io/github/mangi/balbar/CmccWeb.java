@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.security.MessageDigest;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -40,10 +41,6 @@ final class CmccWeb {
     private static boolean sRunning;
 
     private CmccWeb() {}
-
-    static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-    }
 
     /** 间隔（分钟）：卡2 的刷新频率（KEY_API_INTERVAL2）。 */
     static long intervalMs(Context c) {
@@ -99,7 +96,11 @@ final class CmccWeb {
         } catch (Throwable t) { Log.w(TAG, "push cookie fail", t); }
     }
 
-    // ---------- AES / hex ----------
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+    }
+
+    // ---------- AES / hex / md5 ----------
     private static byte[] fromHex(String s) {
         int n = s.length() / 2;
         byte[] b = new byte[n];
@@ -163,6 +164,7 @@ final class CmccWeb {
         return "";
     }
 
+    /** 通用请求：返回 (status, body, setCookie) 用 StringBuilder[3] 传回 */
     private static String req(String method, String path, String body, String ctype,
                               String cookie, String csrf, StringBuilder setCookieOut) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
@@ -216,9 +218,9 @@ final class CmccWeb {
             String body = "telephone=" + URLEncoder.encode(enc(phone), "UTF-8")
                     + "&riskToken=" + URLEncoder.encode(r, "UTF-8");
             String resp = req("POST", API_SEND, body, "application/x-www-form-urlencoded", cookie, csrf, null);
-            String d = dec(resp.trim());
-            Log.i(TAG, "sendCode => " + d);
-            return d.contains("\"status\":\"0\"") || d.contains("短信下发成功");
+            String dec = dec(resp.trim());
+            Log.i(TAG, "sendCode => " + dec);
+            return dec.contains("\"status\":\"0\"") || dec.contains("短信下发成功");
         } catch (Throwable t) { Log.w(TAG, "sendCode", t); return false; }
     }
 
@@ -282,7 +284,7 @@ final class CmccWeb {
             String resp = req("POST", path, "{}", "application/json", cookie, csrf, null);
             String json = dec(resp.trim());
             if (json.isEmpty()) {
-                sp.edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
+                prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
                 Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
                 return false;
             }

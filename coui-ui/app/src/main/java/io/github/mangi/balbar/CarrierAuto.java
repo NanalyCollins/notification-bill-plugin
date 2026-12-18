@@ -155,6 +155,15 @@ final class CarrierAuto {
     /**
      * 已插卡运营商的「未插卡 App」记录要清掉（避免插卡后仍重复显示一份）。
      */
+    /** App 包名 -> 运营商别名（用于判断它是否已在已插卡 ops 里）。 */
+    static String nickOf(String pkg) {
+        if (CBN.equals(pkg)) return "广电";
+        if (CMCC.equals(pkg)) return "移动";
+        if (CTCC.equals(pkg)) return "电信";
+        if (UNICOM.equals(pkg)) return "联通";
+        return "";
+    }
+
     static void pruneNoSim(Context ctx, Set<String> ops) {
         android.content.SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         String raw = sp.getString(Common.KEY_NO_SIM_APPS, "");
