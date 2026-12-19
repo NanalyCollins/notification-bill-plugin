@@ -316,6 +316,31 @@ final class CbnApi {
     }
 
     /** 用已存 session 拉广电余量；成功写入 卡2（广电）并推送。 */
+    /** 广电真正占着的卡槽：0=卡1、1=卡2、-1=本机没插广电卡（没插卡就不推通知栏）。 */
+    static int slotOfCbn(Context ctx) {
+        try {
+            android.telephony.SubscriptionManager sm =
+                    (android.telephony.SubscriptionManager) ctx.getSystemService(
+                            Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+            java.util.List<android.telephony.SubscriptionInfo> list =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (list == null || list.isEmpty()) return -1;
+            for (android.telephony.SubscriptionInfo si : list) {
+                int idx = si.getSimSlotIndex();
+                if (idx < 0 || idx > 1) continue;
+                String raw = String.valueOf(si.getCarrierName()) + " "
+                        + String.valueOf(si.getDisplayName()) + " "
+                        + String.valueOf(si.getMccString()) + String.valueOf(si.getMncString());
+                String v = raw.trim();
+                String u = v.toUpperCase();
+                if (v.contains("广电") || u.contains("CBN") || u.contains("10099")
+                        || u.contains("46015")) return idx;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
     static boolean sync(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         String sid = sp.getString(Common.KEY_CBN_SESSION, "");
@@ -353,9 +378,16 @@ final class CbnApi {
                 }
             } catch (Throwable ignored) {}
             SharedPreferences.Editor ed = sp.edit();
-            ed.putString(Common.KEY_BALANCE2, bal);
-            ed.putString(Common.KEY_REMAIN2, rem);
-            ed.putString(Common.KEY_CARRIER2, "中国广电");
+            int slotCbn = slotOfCbn(ctx);
+            if (slotCbn == 0) {
+                ed.putString(Common.KEY_BALANCE1, bal);
+                ed.putString(Common.KEY_REMAIN1, rem);
+                ed.putString(Common.KEY_CARRIER1, "中国广电");
+            } else {
+                ed.putString(Common.KEY_BALANCE2, bal);
+                ed.putString(Common.KEY_REMAIN2, rem);
+                ed.putString(Common.KEY_CARRIER2, "中国广电");
+            }
             ed.putString(Common.KEY_CBN_MSG, "话费 " + bal + " ｜ 流量 " + rem + (pack == null ? "" : " ｜ " + pack));
             ed.putString(Common.KEY_CBN_LAST, String.valueOf(System.currentTimeMillis()));
             ed.putBoolean(Common.KEY_CBN_OK, true);
@@ -373,12 +405,17 @@ final class CbnApi {
             try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}
             try { KeepAlive.updateNotif(ctx); } catch (Throwable ignored) {}
             try { Notify.check(ctx); } catch (Throwable ignored) {}
-            // 推给 SystemUI 更新面板
-            Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-            i.putExtra(Common.EXTRA_BALANCE2, bal);
-            i.putExtra(Common.EXTRA_REMAIN2, rem);
-            i.putExtra(Common.EXTRA_ENABLED, true);
-            ctx.sendBroadcast(i);
+            // 推给 SystemUI 更新面板（只推到广电真正占着的卡槽；没插广电卡就不推）
+            if (slotCbn < 0) {
+                Log.i(TAG, "skip push: 没插广电卡，数据只留在本模块");
+            } else {
+                Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+                i.putExtra(slotCbn == 0 ? Common.EXTRA_BALANCE1 : Common.EXTRA_BALANCE2, bal);
+                i.putExtra(slotCbn == 0 ? Common.EXTRA_REMAIN1 : Common.EXTRA_REMAIN2, rem);
+                i.putExtra(Common.EXTRA_ENABLED, true);
+                ctx.sendBroadcast(i);
+                Log.i(TAG, "pushed slot" + (slotCbn + 1) + " fee=" + bal + " flow=" + rem);
+            }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
             return true;

@@ -35,9 +35,11 @@ final class CarrierSlots {
             if (list == null || list.isEmpty()) return false;
 
             String[] slotName = new String[]{"", ""};
+            boolean[] hasSim = new boolean[]{false, false};
             for (SubscriptionInfo si : list) {
                 int idx = si.getSimSlotIndex();
                 if (idx < 0 || idx > 1) continue;
+                hasSim[idx] = true;
                 String raw = String.valueOf(si.getCarrierName()) + " "
                         + String.valueOf(si.getDisplayName()) + " "
                         + safe(si.getMccString()) + safe(si.getMncString());
@@ -50,13 +52,19 @@ final class CarrierSlots {
             String old2 = sp.getString(Common.KEY_CARRIER2, "");
             String new1 = slotName[0].isEmpty() ? old1 : slotName[0];
             String new2 = slotName[1].isEmpty() ? old2 : slotName[1];
-            if (new1.equals(old1) && new2.equals(old2)) return false;
+            boolean oldHas1 = sp.getBoolean(Common.KEY_HAS_SIM1, false);
+            boolean oldHas2 = sp.getBoolean(Common.KEY_HAS_SIM2, false);
+            if (new1.equals(old1) && new2.equals(old2)
+                    && hasSim[0] == oldHas1 && hasSim[1] == oldHas2) return false;
 
             sp.edit()
                     .putString(Common.KEY_CARRIER1, new1)
                     .putString(Common.KEY_CARRIER2, new2)
+                    .putBoolean(Common.KEY_HAS_SIM1, hasSim[0])
+                    .putBoolean(Common.KEY_HAS_SIM2, hasSim[1])
                     .apply();
-            Log.i(TAG, "slots carrier1=" + new1 + " carrier2=" + new2);
+            Log.i(TAG, "slots carrier1=" + new1 + " carrier2=" + new2
+                    + " hasSim=" + hasSim[0] + "/" + hasSim[1]);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "sync fail", t);

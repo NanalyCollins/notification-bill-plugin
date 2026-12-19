@@ -35,6 +35,9 @@ final class Common {
     static final String KEY_REMAIN = "remain";
     static final String KEY_REMAIN1 = "remain1";
     static final String KEY_REMAIN2 = "remain2";
+    /** 卡1/卡2 是否插着对应运营商的卡（1=占着这个槽位）。没插卡时接口数据只进本模块，不推通知栏。 */
+    static final String KEY_HAS_SIM1 = "has_sim1";
+    static final String KEY_HAS_SIM2 = "has_sim2";
     /** 卡1/卡2 自动识别到的运营商名（中国联通 / 中国广电 …）。 */
     static final String KEY_CARRIER1 = "carrier1";
     static final String KEY_CARRIER2 = "carrier2";

@@ -407,24 +407,51 @@ final class CmccWeb {
                 double remGb = num(flow) / 1024.0;
                 if (remGb > 0) StatsStore.add(ctx, "移动", remGb, fee.isEmpty() ? -1 : num(fee));
             } catch (Throwable ignored) {}
-            // 卡2 名称兜底（未插卡时也显示移动）
-            try {
-                SharedPreferences spc = prefs(ctx);
-                if (spc.getString(Common.KEY_CARRIER2, "").isEmpty()) {
-                    spc.edit().putString(Common.KEY_CARRIER2, "中国移动").apply();
-                }
-            } catch (Throwable ignored) {}
             try {
                 if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
-                android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-                b.putExtra(Common.EXTRA_BALANCE2, total);
-                b.putExtra(Common.EXTRA_REMAIN2, flow);
-                b.putExtra(Common.EXTRA_ENABLED, true);
-                ctx.sendBroadcast(b);
+                int slot = slotOfCmcc(ctx);
+                if (slot < 0) {
+                    Log.i(TAG, "skip push: 没插移动卡，数据只留在本模块");
+                } else {
+                    String bKey = slot == 0 ? Common.EXTRA_BALANCE1 : Common.EXTRA_BALANCE2;
+                    String rKey = slot == 0 ? Common.EXTRA_REMAIN1 : Common.EXTRA_REMAIN2;
+                    android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
+                    b.putExtra(bKey, total);
+                    b.putExtra(rKey, flow);
+                    b.putExtra(Common.EXTRA_ENABLED, true);
+                    ctx.sendBroadcast(b);
+                    Log.i(TAG, "pushed slot" + (slot + 1) + " balance=" + total + " remain=" + flow);
+                }
             } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }
+    }
+
+    /** 移动真正占着的卡槽：0=卡1、1=卡2、-1=本机没插移动卡（没插卡就别推通知栏，数据只留本模块）。 */
+    static int slotOfCmcc(Context ctx) {
+        try {
+            android.telephony.SubscriptionManager sm =
+                    (android.telephony.SubscriptionManager) ctx.getSystemService(
+                            Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+            java.util.List<android.telephony.SubscriptionInfo> list =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (list == null || list.isEmpty()) return -1;
+            for (android.telephony.SubscriptionInfo si : list) {
+                int idx = si.getSimSlotIndex();
+                if (idx < 0 || idx > 1) continue;
+                String raw = String.valueOf(si.getCarrierName()) + " "
+                        + String.valueOf(si.getDisplayName()) + " "
+                        + String.valueOf(si.getMccString()) + String.valueOf(si.getMncString());
+                String v = raw.trim();
+                String u = v.toUpperCase();
+                if (v.contains("移动") || u.contains("MOBILE") || u.contains("CMCC")
+                        || u.contains("46000") || u.contains("46002") || u.contains("46004")
+                        || u.contains("46007") || u.contains("46008")) return idx;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
     }
 
     /** 解析逐包明细：planName|已用/总量|百分比，每行一个（单位 MB 转 GB）。 */
