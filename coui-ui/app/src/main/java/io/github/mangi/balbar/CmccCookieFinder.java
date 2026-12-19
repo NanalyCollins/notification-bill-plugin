@@ -72,8 +72,9 @@ final class CmccCookieFinder {
             String cmd = "P=$(pidof " + pkg + " | awk '{print $1}');"
                     + "cp -f /proc/$P/root/data/user/0/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null"
                     + " || cp -f /data/user/0/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null"
-                    + " || cp -f /proc/$P/root/data/data/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null"
-                    + " || cp -f /data/data/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null;"
+                    + " || cp -f /data/data/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null"
+                    + " || cp -f /data/user_de/0/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null"
+                    + " || cp -f /proc/$P/root/data/data/" + pkg + "/app_webview/Default/Cookies '" + o + "' 2>/dev/null;"
                     + "[ -s '" + o + "' ] && chmod 666 '" + o + "';"
                     + "echo P=$P; ls -l '" + o + "' 2>&1";
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", cmd});
