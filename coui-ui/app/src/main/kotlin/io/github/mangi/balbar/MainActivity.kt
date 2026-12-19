@@ -569,13 +569,15 @@ private fun OverviewTab(
             summary = { T(if (state.apiOk) "有效（最近拉取成功）" else "失效 / 需重新获取", CouiTextKind.ItemSummary) },
             trailing = { T(if (state.apiLast.isNotEmpty()) fmtTime(state.apiLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
         ) { T("联通状态") }
-        if (state.carrier2.contains("广电") || state.cbnLast.isNotEmpty()) {
+        if (state.carrier1.contains("广电") || state.carrier2.contains("广电") || state.cbnLast.isNotEmpty()) {
             RowDivider()
             Item(
                 icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
                 summary = { T(if (state.cbnOk) "有效（最近拉取成功）" else "未登录 / 需短信登录", CouiTextKind.ItemSummary) },
                 trailing = { T(if (state.cbnLast.isNotEmpty()) fmtTime(state.cbnLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
             ) { T("广电状态") }
+        }
+        if (state.carrier1.contains("移动") || state.carrier2.contains("移动") || state.cmccLast.isNotEmpty()) {
             RowDivider()
             Item(
                 icon = { VIcon(CouiIcons.Filled.CloudData) },
@@ -1346,10 +1348,10 @@ private fun ManualEntryDialog(
         ed.apply()
         try {
             val i = Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI)
-            if (b1.trim().isNotEmpty()) i.putExtra(Common.EXTRA_BALANCE1, b1.trim())
-            if (r1.trim().isNotEmpty()) i.putExtra(Common.EXTRA_REMAIN1, r1.trim())
-            if (b2.trim().isNotEmpty()) i.putExtra(Common.EXTRA_BALANCE2, b2.trim())
-            if (r2.trim().isNotEmpty()) i.putExtra(Common.EXTRA_REMAIN2, r2.trim())
+            i.putExtra(Common.EXTRA_BALANCE1, b1.trim())
+            i.putExtra(Common.EXTRA_REMAIN1, r1.trim())
+            i.putExtra(Common.EXTRA_BALANCE2, b2.trim())
+            i.putExtra(Common.EXTRA_REMAIN2, r2.trim())
             i.putExtra(Common.EXTRA_ENABLED, true)
             ctx.sendBroadcast(i)
         } catch (_: Throwable) {

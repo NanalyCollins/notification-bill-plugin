@@ -52,6 +52,11 @@ final class Bar {
     private static volatile String sRemain = "";
     private static volatile String sRemain1 = "";
     private static volatile String sRemain2 = "";
+    /* 该槽是否被显式设置过（包含显式清空）：空值不再回落共享旧值。 */
+    private static volatile boolean sB1Set;
+    private static volatile boolean sB2Set;
+    private static volatile boolean sR1Set;
+    private static volatile boolean sR2Set;
     private static volatile String sPrefix = Common.DEFAULT_PREFIX;
     private static volatile String sSuffix = Common.DEFAULT_SUFFIX;
     private static volatile String sFlowPrefix = Common.DEFAULT_FLOW_PREFIX;
@@ -198,10 +203,10 @@ final class Bar {
         return any ? sb.toString() : null;   // null = 没数据，不改写该卡
     }
 
-    /** 这张卡的余额：优先用该卡读到/设置的值，否则用共享值。 */
+    /** 显式清空是有意义的：只有从未设置过该槽时才沿用旧共享值。 */
     private static String balanceOf(int slot) {
-        String slotBal = slot == 0 ? sBalance1 : sBalance2;
-        return slotBal == null || slotBal.isEmpty() ? sBalance : slotBal;
+        if (slot == 0) return sB1Set ? sBalance1 : sBalance;
+        return sB2Set ? sBalance2 : sBalance;
     }
 
     /** 从 vivo 原文里取运营商名，取不到就返回空串。 */
@@ -218,8 +223,8 @@ final class Bar {
 
     /** 剩余 = 套餐总量 − 原文本「本月已用」；手填的剩余流量优先。 */
     private static String remainOf(int slot, String original) {
-        String slotRemain = slot == 0 ? sRemain1 : sRemain2;
-        if (!slotRemain.isEmpty()) return slotRemain;
+        if (slot == 0 && sR1Set) return sRemain1;
+        if (slot == 1 && sR2Set) return sRemain2;
         if (!sRemain.isEmpty()) return sRemain;
         String plan = sPlan[slot];
         if (plan == null || plan.isEmpty()) return null;
@@ -310,6 +315,10 @@ final class Bar {
             sRemain = sp.getString(Common.KEY_REMAIN, "");
             sRemain1 = sp.getString(Common.KEY_REMAIN1, "");
             sRemain2 = sp.getString(Common.KEY_REMAIN2, "");
+            sB1Set = sp.getBoolean(Common.KEY_BALANCE1_SET, false) || sp.contains(Common.KEY_BALANCE1);
+            sB2Set = sp.getBoolean(Common.KEY_BALANCE2_SET, false) || sp.contains(Common.KEY_BALANCE2);
+            sR1Set = sp.getBoolean(Common.KEY_REMAIN1_SET, false) || sp.contains(Common.KEY_REMAIN1);
+            sR2Set = sp.getBoolean(Common.KEY_REMAIN2_SET, false) || sp.contains(Common.KEY_REMAIN2);
             sPrefix = sp.getString(Common.KEY_PREFIX, Common.DEFAULT_PREFIX);
             sSuffix = sp.getString(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX);
             sFlowPrefix = sp.getString(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX);
@@ -336,6 +345,10 @@ final class Bar {
                     .putString(Common.KEY_REMAIN, sRemain)
                     .putString(Common.KEY_REMAIN1, sRemain1)
                     .putString(Common.KEY_REMAIN2, sRemain2)
+                    .putBoolean(Common.KEY_BALANCE1_SET, sB1Set)
+                    .putBoolean(Common.KEY_BALANCE2_SET, sB2Set)
+                    .putBoolean(Common.KEY_REMAIN1_SET, sR1Set)
+                    .putBoolean(Common.KEY_REMAIN2_SET, sR2Set)
                     .putString(Common.KEY_PLAN1, sPlan[0])
                     .putString(Common.KEY_PLAN2, sPlan[1])
                     .putBoolean(Common.KEY_SHOW1, sShow[0])
@@ -375,18 +388,22 @@ final class Bar {
             }
             if (i.hasExtra(Common.EXTRA_BALANCE1)) {
                 sBalance1 = str(i, Common.EXTRA_BALANCE1);
+                sB1Set = true;
             }
             if (i.hasExtra(Common.EXTRA_BALANCE2)) {
                 sBalance2 = str(i, Common.EXTRA_BALANCE2);
+                sB2Set = true;
             }
             if (i.hasExtra(Common.EXTRA_REMAIN)) {
                 sRemain = str(i, Common.EXTRA_REMAIN);
             }
             if (i.hasExtra(Common.EXTRA_REMAIN1)) {
                 sRemain1 = str(i, Common.EXTRA_REMAIN1);
+                sR1Set = true;
             }
             if (i.hasExtra(Common.EXTRA_REMAIN2)) {
                 sRemain2 = str(i, Common.EXTRA_REMAIN2);
+                sR2Set = true;
             }
             String[] plan = sPlan.clone();
             // 空串不覆盖旧套餐：App 没读到手机管家设置时推送的就是空串，不能把已有套餐清掉

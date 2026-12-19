@@ -641,20 +641,18 @@ final class CmccWeb {
             SharedPreferences sp = prefs(ctx);
             String l1 = sp.getString(Common.KEY_SLOT1_LOGIN, "");
             String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
-            if (!l1.isEmpty() || !l2.isEmpty()) {
-                // 首页已手动指定「哪张卡用哪个登录态」：严格按指定来
-                if ("移动".equals(l1)) mask |= 1;
-                if ("移动".equals(l2)) mask |= 2;
-                return mask;
+            boolean auto1 = l1.isEmpty();
+            boolean auto2 = l2.isEmpty();
+            if ("移动".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
+                    && sp.getString(Common.KEY_CARRIER1, "").contains("移动"))) mask |= 1;
+            if ("移动".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
+                    && sp.getString(Common.KEY_CARRIER2, "").contains("移动"))) mask |= 2;
+            if (mask == 0 && (auto1 || auto2)) {
+                int s = slotOfCmcc(ctx);
+                if (s == 0 && auto1) mask |= 1;
+                if (s == 1 && auto2) mask |= 2;
             }
-            if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("移动")) mask |= 1;
-            if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("移动")) mask |= 2;
         } catch (Throwable ignored) {}
-        if (mask == 0) {
-            int s = slotOfCmcc(ctx);
-            if (s == 0) mask |= 1;
-            if (s == 1) mask |= 2;
-        }
         return mask;
     }
 

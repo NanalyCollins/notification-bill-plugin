@@ -35,6 +35,10 @@ final class Common {
     static final String KEY_REMAIN = "remain";
     static final String KEY_REMAIN1 = "remain1";
     static final String KEY_REMAIN2 = "remain2";
+    static final String KEY_BALANCE1_SET = "balance1_set";
+    static final String KEY_BALANCE2_SET = "balance2_set";
+    static final String KEY_REMAIN1_SET = "remain1_set";
+    static final String KEY_REMAIN2_SET = "remain2_set";
     /** 卡1/卡2 是否插着对应运营商的卡（1=占着这个槽位）。没插卡时接口数据只进本模块，不推通知栏。 */
     static final String KEY_HAS_SIM1 = "has_sim1";
     static final String KEY_HAS_SIM2 = "has_sim2";

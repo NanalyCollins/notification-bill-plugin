@@ -376,15 +376,14 @@ final class UnicomApi {
             String l1 = sp.getString(Common.KEY_SLOT1_LOGIN, "");
             String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
             int mask = 0;
-            if (!l1.isEmpty() || !l2.isEmpty()) {
-                if ("联通".equals(l1)) mask |= 1;
-                if ("联通".equals(l2)) mask |= 2;
-                return mask;
-            }
+            boolean auto1 = l1.isEmpty();
+            boolean auto2 = l2.isEmpty();
+            if ("联通".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
+                    && sp.getString(Common.KEY_CARRIER1, "").contains("联通"))) mask |= 1;
+            if ("联通".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
+                    && sp.getString(Common.KEY_CARRIER2, "").contains("联通"))) mask |= 2;
             boolean known = sp.getBoolean(Common.KEY_HAS_SIM1, false) || sp.getBoolean(Common.KEY_HAS_SIM2, false);
-            if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("联通")) mask |= 1;
-            if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("联通")) mask |= 2;
-            if (mask == 0 && !known) mask = 1;
+            if (mask == 0 && auto1 && auto2 && !known) mask = 1;
             return mask;
         } catch (Throwable t) { return 1; }
     }
