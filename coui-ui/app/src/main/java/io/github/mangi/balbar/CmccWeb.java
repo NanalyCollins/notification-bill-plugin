@@ -556,6 +556,15 @@ final class CmccWeb {
             try {
                 if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
                 int mask = slotsOfCmcc(ctx);
+                // 双卡都是移动、登录态/手动只指定了一张 → 另一张这次不动，要把它之前的旧推送清掉（恢复手机管家原文）
+                int stale = 0;
+                try {
+                    SharedPreferences spc = prefs(ctx);
+                    if ((mask & 1) == 0 && spc.getBoolean(Common.KEY_HAS_SIM1, false)
+                            && spc.getString(Common.KEY_CARRIER1, "").contains("移动")) stale |= 1;
+                    if ((mask & 2) == 0 && spc.getBoolean(Common.KEY_HAS_SIM2, false)
+                            && spc.getString(Common.KEY_CARRIER2, "").contains("移动")) stale |= 2;
+                } catch (Throwable ignored) {}
                 if (mask == 0) {
                     Log.i(TAG, "skip push: 没插移动卡，数据只留在本模块");
                 } else {
@@ -582,6 +591,15 @@ final class CmccWeb {
                         b.putExtra(Common.EXTRA_BALANCE2, feeForPush);
                         b.putExtra(Common.EXTRA_REMAIN2, flowDisp);
                     }
+                    // 清掉没改动那槽的旧值：空串让 Bar 那行回到 vivo 原文
+                    if ((stale & 1) != 0) {
+                        b.putExtra(Common.EXTRA_BALANCE1, "");
+                        b.putExtra(Common.EXTRA_REMAIN1, "");
+                    }
+                    if ((stale & 2) != 0) {
+                        b.putExtra(Common.EXTRA_BALANCE2, "");
+                        b.putExtra(Common.EXTRA_REMAIN2, "");
+                    }
                     b.putExtra(Common.EXTRA_ENABLED, true);
                     ctx.sendBroadcast(b);
                     // 同步落一份 prefs：App 里的小组件/常驻通知读的是 KEY_BALANCE/REMAIN1/2
@@ -595,9 +613,16 @@ final class CmccWeb {
                             ed3.putString(Common.KEY_BALANCE2, feeForPush).putString(Common.KEY_REMAIN2, flowDisp)
                                     .putString(Common.KEY_CARRIER2, "中国移动");
                         }
+                        if ((stale & 1) != 0) {
+                            ed3.putString(Common.KEY_BALANCE1, "").putString(Common.KEY_REMAIN1, "");
+                        }
+                        if ((stale & 2) != 0) {
+                            ed3.putString(Common.KEY_BALANCE2, "").putString(Common.KEY_REMAIN2, "");
+                        }
                         ed3.apply();
                     } catch (Throwable ignored) {}
-                    Log.i(TAG, "pushed slots mask=" + mask + " balance=" + feeForPush + " remain=" + flowDisp);
+                    Log.i(TAG, "pushed slots mask=" + mask + (stale != 0 ? " staleClear=" + stale : "")
+                            + " balance=" + feeForPush + " remain=" + flowDisp);
                 }
             } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);

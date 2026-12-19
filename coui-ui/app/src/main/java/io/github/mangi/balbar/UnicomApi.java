@@ -201,6 +201,9 @@ final class UnicomApi {
                     if (flow != null) ed.putString(Common.KEY_REMAIN2, flow);
                     if (fee != null) ed.putString(Common.KEY_BALANCE2, fee);
                 }
+                int staleU = Common.staleOtherMask(ctx, maskU, "联通");
+                if ((staleU & 1) != 0) ed.putString(Common.KEY_REMAIN1, "").putString(Common.KEY_BALANCE1, "");
+                if ((staleU & 2) != 0) ed.putString(Common.KEY_REMAIN2, "").putString(Common.KEY_BALANCE2, "");
                 // 顺带把首页其它项也存下：语音 / 积分 / 云盘 / 云智手机
                 String voice = item(resp, "voice", "number");
                 String voiceU = item(resp, "voice", "unit");
@@ -397,6 +400,15 @@ final class UnicomApi {
             if ((mask & 2) != 0) {
                 if (balance != null) i.putExtra(Common.EXTRA_BALANCE2, balance);
                 if (remain != null) i.putExtra(Common.EXTRA_REMAIN2, remain);
+            }
+            int stale = Common.staleOtherMask(ctx, mask, "联通");
+            if ((stale & 1) != 0) {
+                i.putExtra(Common.EXTRA_BALANCE1, "");
+                i.putExtra(Common.EXTRA_REMAIN1, "");
+            }
+            if ((stale & 2) != 0) {
+                i.putExtra(Common.EXTRA_BALANCE2, "");
+                i.putExtra(Common.EXTRA_REMAIN2, "");
             }
             i.putExtra(Common.EXTRA_ENABLED, true);
             ctx.sendBroadcast(i);

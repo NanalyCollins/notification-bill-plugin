@@ -409,6 +409,9 @@ final class CbnApi {
                 ed.putString(Common.KEY_REMAIN2, rem);
                 ed.putString(Common.KEY_CARRIER2, "中国广电");
             }
+            int staleCbn = Common.staleOtherMask(ctx, maskCbn, "广电");
+            if ((staleCbn & 1) != 0) ed.putString(Common.KEY_BALANCE1, "").putString(Common.KEY_REMAIN1, "");
+            if ((staleCbn & 2) != 0) ed.putString(Common.KEY_BALANCE2, "").putString(Common.KEY_REMAIN2, "");
             ed.putString(Common.KEY_CBN_MSG, "话费 " + bal + " ｜ 流量 " + rem + (pack == null ? "" : " ｜ " + pack));
             ed.putString(Common.KEY_CBN_LAST, String.valueOf(System.currentTimeMillis()));
             ed.putBoolean(Common.KEY_CBN_OK, true);
@@ -438,6 +441,14 @@ final class CbnApi {
                 if ((maskCbn & 2) != 0) {
                     i.putExtra(Common.EXTRA_BALANCE2, bal);
                     i.putExtra(Common.EXTRA_REMAIN2, rem);
+                }
+                if ((staleCbn & 1) != 0) {
+                    i.putExtra(Common.EXTRA_BALANCE1, "");
+                    i.putExtra(Common.EXTRA_REMAIN1, "");
+                }
+                if ((staleCbn & 2) != 0) {
+                    i.putExtra(Common.EXTRA_BALANCE2, "");
+                    i.putExtra(Common.EXTRA_REMAIN2, "");
                 }
                 i.putExtra(Common.EXTRA_ENABLED, true);
                 ctx.sendBroadcast(i);

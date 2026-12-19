@@ -161,6 +161,23 @@ final class Common {
     }
 
     /**
+     * 同运营商占着、但这次 mask 里没包含的槽（登录态收窄/手动指定时），用来把旧推送清掉，恢复原文。
+     */
+    static int staleOtherMask(android.content.Context ctx, int mask, String carrierKeyword) {
+        int stale = 0;
+        try {
+            android.content.SharedPreferences sp =
+                    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            if ((mask & 1) == 0 && sp.getBoolean(KEY_HAS_SIM1, false)
+                    && sp.getString(KEY_CARRIER1, "").contains(carrierKeyword)) stale |= 1;
+            if ((mask & 2) == 0 && sp.getBoolean(KEY_HAS_SIM2, false)
+                    && sp.getString(KEY_CARRIER2, "").contains(carrierKeyword)) stale |= 2;
+        } catch (Throwable ignored) {
+        }
+        return stale;
+    }
+
+    /**
      * 双卡同运营商时，用登录手机号把「该运营商占的槽位掩码」收窄到登录态对应的那一张卡。
      * 拿不到号码/对不上时保持原掩码（两张都填）。
      */
