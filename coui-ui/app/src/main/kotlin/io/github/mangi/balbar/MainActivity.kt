@@ -1109,6 +1109,14 @@ private fun SettingsTab(
             summary = { T("从浏览器 Cookies 库读 wx.10086.cn 的 d.sid / riskToken", CouiTextKind.ItemSummary) },
             onClick = {
                 Thread {
+                    // 填了手机号就记下来：双卡都是移动时用它比对 SIM 号码，只改登录态那张卡的通知栏行
+                    try {
+                        val typed = cmccPhone.trim()
+                        if (typed.isNotEmpty()) {
+                            ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                                .putString(Common.KEY_CMCC_PHONE, Common.normPhone(typed)).apply()
+                        }
+                    } catch (_: Throwable) {}
                     val ok = CmccCookieFinder.read(ctx) && CmccWeb.sync(ctx)
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(ctx, if (ok) "已从浏览器读到 Cookie 并刷新移动数据" else "读不到浏览器 Cookie（请先在浏览器里登录）", android.widget.Toast.LENGTH_SHORT).show()

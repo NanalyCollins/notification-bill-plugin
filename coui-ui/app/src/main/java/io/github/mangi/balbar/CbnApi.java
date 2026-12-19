@@ -329,6 +329,10 @@ final class CbnApi {
             if (s == 0) mask |= 1;
             if (s == 1) mask |= 2;
         }
+        // 双卡都是广电：用登录手机号比对 SIM 号码，只保留登录态那张卡
+        try {
+            mask = Common.narrowByPhone(ctx, mask, prefs(ctx).getString(Common.KEY_CBN_PHONE, ""));
+        } catch (Throwable ignored) {}
         return mask;
     }
 

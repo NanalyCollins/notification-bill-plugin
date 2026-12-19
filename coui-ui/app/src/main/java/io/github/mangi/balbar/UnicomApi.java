@@ -375,6 +375,12 @@ final class UnicomApi {
             if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("联通")) mask |= 1;
             if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("联通")) mask |= 2;
             if (mask == 0 && !known) mask = 1;
+            // 双卡都是联通：用 cookie 里的 c_mobile 手机号比对 SIM 号码，只保留登录态那张卡
+            try {
+                String cookie = sp.getString(K_COOKIE, "");
+                String phone = match(cookie, "c_mobile=([0-9]{6,})");
+                mask = Common.narrowByPhone(ctx, mask, phone);
+            } catch (Throwable ignored) {}
             return mask;
         } catch (Throwable t) { return 1; }
     }

@@ -284,12 +284,17 @@ final class CmccWeb {
             StringBuilder sc = new StringBuilder();
             String resp = req("POST", API_LOGIN, json, "application/json", cookie, csrf, sc);
             Log.i(TAG, "login resp=" + resp.substring(0, Math.min(200, resp.length())));
+            boolean okLogin = resp != null && (resp.contains("000000") || resp.contains("L60006") || resp.contains("成功"));
             if (sc.length() > 0) {
                 sp.edit().putString(Common.KEY_CMCC_COOKIE, mergeCookie(cookie, sc.toString())).apply();
                 Log.i(TAG, "set-cookie captured len=" + sc.length());
             }
+            if (okLogin) {
+                // 记下登录的是哪个号，双卡同运营商时用来判断该改哪一张卡的通知栏行
+                sp.edit().putString(Common.KEY_CMCC_PHONE, Common.normPhone(phone)).apply();
+            }
             pushCookieToSystemUi(ctx);
-            return resp != null && (resp.contains("000000") || resp.contains("L60006") || resp.contains("成功"));
+            return okLogin;
         } catch (Throwable t) { Log.w(TAG, "login", t); return false; }
     }
 
@@ -592,6 +597,10 @@ final class CmccWeb {
             if (s == 0) mask |= 1;
             if (s == 1) mask |= 2;
         }
+        // 双卡都是移动：用登录手机号比对 SIM 号码，只保留登录态那张卡
+        try {
+            mask = Common.narrowByPhone(ctx, mask, prefs(ctx).getString(Common.KEY_CMCC_PHONE, ""));
+        } catch (Throwable ignored) {}
         return mask;
     }
 
