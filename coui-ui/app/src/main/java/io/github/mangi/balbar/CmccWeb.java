@@ -636,15 +636,17 @@ final class CmccWeb {
      * 双卡都是移动时返回 3（两个槽都要显示移动数据）。
      */
     static int slotsOfCmcc(Context ctx) {
-        // 用户手动指定了卡槽就按他的来（双卡都是移动、自动识别不到时用）
-        try {
-            int manual = prefs(ctx).getInt(Common.KEY_CMCC_SLOT_MANUAL, 0);
-            if (manual == 1) return 1;
-            if (manual == 2) return 2;
-        } catch (Throwable ignored) {}
         int mask = 0;
         try {
             SharedPreferences sp = prefs(ctx);
+            String l1 = sp.getString(Common.KEY_SLOT1_LOGIN, "");
+            String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
+            if (!l1.isEmpty() || !l2.isEmpty()) {
+                // 首页已手动指定「哪张卡用哪个登录态」：严格按指定来
+                if ("移动".equals(l1)) mask |= 1;
+                if ("移动".equals(l2)) mask |= 2;
+                return mask;
+            }
             if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("移动")) mask |= 1;
             if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("移动")) mask |= 2;
         } catch (Throwable ignored) {}
@@ -653,10 +655,6 @@ final class CmccWeb {
             if (s == 0) mask |= 1;
             if (s == 1) mask |= 2;
         }
-        // 双卡都是移动：用登录手机号比对 SIM 号码，只保留登录态那张卡
-        try {
-            mask = Common.narrowByPhone(ctx, mask, prefs(ctx).getString(Common.KEY_CMCC_PHONE, ""));
-        } catch (Throwable ignored) {}
         return mask;
     }
 

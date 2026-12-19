@@ -316,11 +316,18 @@ final class CbnApi {
     }
 
     /** 用已存 session 拉广电余量；成功写入 卡2（广电）并推送。 */
-    /** 广电占着的槽位掩码：bit0=卡1、bit1=卡2、0=没有广电卡；查不到 has_sim 时退回 SubscriptionManager。 */
+    /** 广电占着的槽位掩码：bit0=卡1、bit1=卡2、0=没有广电卡；首页指定了登录态就按指定。 */
     static int slotsOfCbn(Context ctx) {
         int mask = 0;
         try {
             SharedPreferences sp = prefs(ctx);
+            String l1 = sp.getString(Common.KEY_SLOT1_LOGIN, "");
+            String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
+            if (!l1.isEmpty() || !l2.isEmpty()) {
+                if ("广电".equals(l1)) mask |= 1;
+                if ("广电".equals(l2)) mask |= 2;
+                return mask;
+            }
             if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("广电")) mask |= 1;
             if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("广电")) mask |= 2;
         } catch (Throwable ignored) {}
@@ -329,10 +336,6 @@ final class CbnApi {
             if (s == 0) mask |= 1;
             if (s == 1) mask |= 2;
         }
-        // 双卡都是广电：用登录手机号比对 SIM 号码，只保留登录态那张卡
-        try {
-            mask = Common.narrowByPhone(ctx, mask, prefs(ctx).getString(Common.KEY_CBN_PHONE, ""));
-        } catch (Throwable ignored) {}
         return mask;
     }
 

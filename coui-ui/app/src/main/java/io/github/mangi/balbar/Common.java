@@ -139,8 +139,11 @@ final class Common {
 
     /** 移动登录手机号（短信验证登录时填的）与两个卡槽的 SIM 号码（CarrierSlots 读取）。 */
     static final String KEY_CMCC_PHONE = "cmcc_phone";
-    /** 移动通知栏卡槽手动指定：0=自动、1=卡1、2=卡2（双移动卡自动识别不到时用）。 */
+    /** 移动通知栏卡槽手动指定（旧，已被 slot1_login/slot2_login 取代）。 */
     static final String KEY_CMCC_SLOT_MANUAL = "cmcc_slot_manual";
+    /** 首页「卡一 / 卡二 选择登录态」：值为 联通 / 广电 / 移动，空=按 SIM 自动识别。两者不可相同。 */
+    static final String KEY_SLOT1_LOGIN = "slot1_login";
+    static final String KEY_SLOT2_LOGIN = "slot2_login";
     static final String KEY_SIM_NUM1 = "sim_num1";
     static final String KEY_SIM_NUM2 = "sim_num2";
 

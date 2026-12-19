@@ -74,6 +74,10 @@ import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
 import com.itos.coui.layout.Item
 import com.itos.coui.layout.Scaffold
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
 import com.itos.coui.navigation.CouiNavigationBarAction
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar
@@ -578,6 +582,73 @@ private fun OverviewTab(
                 summary = { T(if (state.cmccOk) "有效（最近拉取成功）" else "无 Cookie / 已过期", CouiTextKind.ItemSummary) },
                 trailing = { T(if (state.cmccLast.isNotEmpty()) fmtTime(state.cmccLast.toLongOrNull() ?: 0L) else "未同步", CouiTextKind.ItemValue) },
             ) { T("移动状态") }
+        }
+    }
+
+    // 首页：卡一 / 卡二 各自选登录态（联通 / 广电 / 移动），两个不能选成一样的
+    val ctxO = androidx.compose.ui.platform.LocalContext.current
+    val spO = ctxO.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+    var login1 by remember { mutableStateOf(spO.getString(Common.KEY_SLOT1_LOGIN, "") ?: "") }
+    var login2 by remember { mutableStateOf(spO.getString(Common.KEY_SLOT2_LOGIN, "") ?: "") }
+    var menuSlot by remember { mutableStateOf(0) }
+    val slotAnchor = rememberCouiMenuAnchor()
+
+    fun saveLogin(slot: Int, value: String) {
+        val sp = ctxO.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+        // 同一个运营商不能同时分配给两张卡：给了这张，另一张自动清掉，避免重复选
+        if (slot == 1) {
+            if (value == login2) { login2 = ""; sp.edit().putString(Common.KEY_SLOT2_LOGIN, "").apply() }
+            login1 = value
+            sp.edit().putString(Common.KEY_SLOT1_LOGIN, value).apply()
+        } else {
+            if (value == login1) { login1 = ""; sp.edit().putString(Common.KEY_SLOT1_LOGIN, "").apply() }
+            login2 = value
+            sp.edit().putString(Common.KEY_SLOT2_LOGIN, value).apply()
+        }
+        // 卡槽手动指定（移动那项）跟着同步：两张卡的登录态由这里决定，不再靠 KEY_CMCC_SLOT_MANUAL
+        val cmccSlot = when {
+            "移动" == login1 -> 1
+            "移动" == login2 -> 2
+            else -> 0
+        }
+        if (cmccSlot != 0) {
+            sp.edit().putInt(Common.KEY_CMCC_SLOT_MANUAL, cmccSlot).apply()
+        }
+        Thread { try { CmccWeb.sync(ctxO) } catch (_: Throwable) {} }.start()
+        onRefresh()
+    }
+
+    Group(title = "登录的卡", footer = "选定每张卡用哪个运营商的登录态；同一运营商不能同时给两张卡") {
+        listOf(1 to login1, 2 to login2).forEachIndexed { i, (slotIdx, cur) ->
+            if (i > 0) RowDivider()
+            // 每行一个独立锚点，菜单贴着各自的行走
+            val anchor = rememberCouiMenuAnchor()
+            var open by remember { mutableStateOf(false) }
+            Box {
+                Item(
+                    modifier = Modifier.couiMenuAnchor(anchor),
+                    icon = { VIcon(CouiIcons.Filled.Phone) },
+                    summary = {
+                        val other = if (slotIdx == 1) login2 else login1
+                        val opts = listOf("联通", "广电", "移动").filter { it != other }
+                        T(if (cur.isEmpty()) "未选（可选：${opts.joinToString(" / ")}）" else "已选 $cur", CouiTextKind.ItemSummary)
+                    },
+                    trailing = { T(cur.ifEmpty { "未选" }, CouiTextKind.ItemValue) },
+                    onClick = { anchor.open { open = true } },
+                ) { T(if (slotIdx == 1) "卡一 登录态" else "卡二 登录态") }
+                val phoneIcon = CouiIcons.Filled.Phone
+                val other = if (slotIdx == 1) login2 else login1
+                Menu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    items = listOf("联通", "广电", "移动").map { op ->
+                        CouiMenuItem(op, op, icon = phoneIcon, selected = cur == op, enabled = op != other)
+                    },
+                    onItemClick = { item -> saveLogin(slotIdx, item.value); open = false },
+                    anchor = anchor,
+                    showSelectionCheckmark = true,
+                )
+            }
         }
     }
 
@@ -1087,28 +1158,7 @@ private fun SettingsTab(
     var cmccPhone by remember { mutableStateOf("") }
     var cmccCode by remember { mutableStateOf("") }
     var cmccCookie by remember { mutableStateOf("") }
-    var cmccSlot by remember { mutableStateOf(ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).getInt(Common.KEY_CMCC_SLOT_MANUAL, 0)) }
     Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。移动短信码接口经常返回 4050（次数上限/限流），此时请用「粘贴 Cookie」；Cookie 里需含 d.sid 与 riskToken") {
-        Item(
-            icon = { VIcon(CouiIcons.Filled.Phone) },
-            summary = {
-                T(
-                    when (cmccSlot) {
-                        1 -> "只改通知栏卡1 那一行"
-                        2 -> "只改通知栏卡2 那一行"
-                        else -> "按登录手机号匹配 SIM 号码；匹配不到就两行都改"
-                    },
-                    CouiTextKind.ItemSummary
-                )
-            },
-            onClick = {
-                cmccSlot = (cmccSlot + 1) % 3
-                ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                    .putInt(Common.KEY_CMCC_SLOT_MANUAL, cmccSlot).apply()
-                Thread { try { CmccWeb.sync(ctx) } catch (_: Throwable) {} }.start()
-            },
-        ) { T("移动通知栏卡槽（" + when (cmccSlot) { 1 -> "卡1"; 2 -> "卡2"; else -> "自动" } + "）") }
-        RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.CloudData) },
             summary = { T("打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },
