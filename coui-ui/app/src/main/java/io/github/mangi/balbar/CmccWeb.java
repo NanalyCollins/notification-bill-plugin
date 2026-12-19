@@ -312,6 +312,37 @@ final class CmccWeb {
         return sb.toString();
     }
 
+    /**
+     * 从浏览器 Cookies 库重读一次；返回比当前 cmcc_cookie 更长的那个（说明换新了），没换返回 null。
+     * 只有浏览器进程活着才读（库文件可能没落盘）；读不到也不打扰用户。
+     */
+    private static String grabFreshCookie(Context ctx) {
+        try {
+            if (!browserAlive()) { Log.i(TAG, "renew skip: 浏览器没在跑"); return null; }
+            String before = clean(prefs(ctx).getString(Common.KEY_CMCC_COOKIE, ""));
+            if (!CmccCookieFinder.read(ctx)) return null;
+            String after = clean(prefs(ctx).getString(Common.KEY_CMCC_COOKIE, ""));
+            if (after.isEmpty() || after.equals(before)) return null;
+            try { if (!Common.SYSTEMUI.equals(ctx.getPackageName())) pushCookieToSystemUi(ctx); } catch (Throwable ignored) {}
+            Log.i(TAG, "renew: 从浏览器取到新 cookie len " + before.length() + " -> " + after.length());
+            return after;
+        } catch (Throwable t) { Log.w(TAG, "grabFreshCookie fail", t); return null; }
+    }
+
+    /** 系统浏览器（猜的是 vivo 系那几个）是否还活着：活着才读得到 cookies 库。 */
+    private static boolean browserAlive() {
+        for (String pkg : new String[]{"com.acid.browser", "com.quark.browser", "com.vivo.browser"}) {
+            try {
+                Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pidof " + pkg});
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+                String line = r.readLine();
+                p.waitFor();
+                if (line != null && line.trim().length() > 0) return true;
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
     /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true。 */
     static boolean sync(Context ctx) {
         try {
@@ -322,6 +353,29 @@ final class CmccWeb {
             String path = API_MARGIN + "?t=" + System.currentTimeMillis();
             String resp = req("POST", path, "{}", "application/json", cookie, csrf, null);
             String json = dec(resp.trim());
+            if (json.isEmpty()) {
+                // Cookie 可能过期：从浏览器库里重读一次新的再重试（手机上 d.sid 这种 24h 就过期）
+                // 浏览器没起时只读库、不去拉起 App（避免半夜把浏览器顶到前台）
+                Log.w(TAG, "empty dec, 尝试自动续期（从浏览器重读 cookie）");
+                String renewed = grabFreshCookie(ctx);
+                if (renewed != null) {
+                    try {
+                        String csrf2 = fetchCsrf(renewed);
+                        String resp2 = req("POST", API_MARGIN + "?t=" + System.currentTimeMillis(),
+                                "{}", "application/json", renewed, csrf2, null);
+                        String json2 = dec(resp2.trim());
+                        if (!json2.isEmpty()) {
+                            Log.i(TAG, "renew ok (cookie 已自动续期)");
+                            cookie = renewed;
+                            csrf = csrf2;
+                            json = json2;
+                            resp = resp2;
+                        } else {
+                            Log.w(TAG, "renew still empty; raw head=" + resp2.substring(0, Math.min(60, resp2.length())));
+                        }
+                    } catch (Throwable t) { Log.w(TAG, "renew req fail", t); }
+                }
+            }
             if (json.isEmpty()) {
                 prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
                 Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
