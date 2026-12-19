@@ -77,16 +77,26 @@ final class CarrierAuto {
         }
 
         if (ops.isEmpty() && installed(ctx, UNICOM)) hasUnicom = true;
+        // 没插联通卡但配了联通接口登录态（api_on + api_cookie）：照常走 Cookie 刷新，不要求必须插联通 SIM
+        if (!hasUnicom) {
+            try {
+                String ck = msp.getString(Common.KEY_API_COOKIE, "");
+                if (msp.getBoolean(Common.KEY_API_ON, false) && ck != null && !ck.trim().isEmpty()) {
+                    hasUnicom = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
 
-        // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)时才跳转联通重取 Cookie，成功即关
-        if (hasUnicom && installed(ctx, UNICOM)) {
+        // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)且装了联通 App 时才跳转重取 Cookie，成功即关
+        if (hasUnicom) {
             boolean ok = false;
             try {
                 ok = UnicomApi.sync(ctx);
             } catch (Throwable t) {
                 Log.w(TAG, "unicom sync", t);
             }
-            if (!ok) {
+            if (!ok && installed(ctx, UNICOM)) {
                 Log.i(TAG, "unicom cookie invalid -> jump app to renew");
                 try {
                     AutoCookie.refresh(ctx, true);   // 拉起联通→读→自动关闭
@@ -97,7 +107,7 @@ final class CarrierAuto {
                     UnicomApi.sync(ctx);
                 } catch (Throwable t) {
                 }
-            } else {
+            } else if (ok) {
                 Log.i(TAG, "unicom refreshed via existing cookie (no app jump)");
             }
         }

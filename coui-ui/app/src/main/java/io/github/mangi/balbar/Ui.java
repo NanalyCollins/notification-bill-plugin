@@ -92,18 +92,6 @@ public final class Ui {
         }, "ui-cookie").start();
     }
 
-    /** 间隔变更后重新排程。 */
-    public static void reschedule(Context c) {
-        try {
-            UnicomApi.restart(c.getApplicationContext());
-        } catch (Throwable t) {
-        }
-        try {
-            AutoCookie.schedule(c.getApplicationContext());
-        } catch (Throwable t) {
-        }
-    }
-
     public static void snapshot(Context c) {
         try {
             StatsStore.recordFromPrefs(c.getApplicationContext());

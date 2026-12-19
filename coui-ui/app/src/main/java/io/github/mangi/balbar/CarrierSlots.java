@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
-import android.telephony.TelephonyManager;
 import android.util.Log;
 
 import java.util.List;
@@ -26,7 +25,6 @@ final class CarrierSlots {
         try {
             String[] slotName = new String[]{"", ""};
             boolean[] hasSim = new boolean[]{false, false};
-            String[] simNum = new String[]{"", ""};
 
             // 1) SubscriptionManager（正常路径）
             try {
@@ -38,7 +36,6 @@ final class CarrierSlots {
                         int idx = si.getSimSlotIndex();
                         if (idx < 0 || idx > 1) continue;
                         hasSim[idx] = true;
-                        simNum[idx] = phoneOf(ctx, si);
                         String raw = String.valueOf(si.getCarrierName()) + " "
                                 + String.valueOf(si.getDisplayName()) + " "
                                 + safe(si.getMccString()) + safe(si.getMncString());
@@ -82,24 +79,17 @@ final class CarrierSlots {
             String new2 = slotName[1].isEmpty() ? old2 : slotName[1];
             boolean oldHas1 = sp.getBoolean(Common.KEY_HAS_SIM1, false);
             boolean oldHas2 = sp.getBoolean(Common.KEY_HAS_SIM2, false);
-            String oldN1 = sp.getString(Common.KEY_SIM_NUM1, "");
-            String oldN2 = sp.getString(Common.KEY_SIM_NUM2, "");
             if (new1.equals(old1) && new2.equals(old2)
-                    && hasSim[0] == oldHas1 && hasSim[1] == oldHas2
-                    && simNum[0].equals(oldN1) && simNum[1].equals(oldN2)) return false;
+                    && hasSim[0] == oldHas1 && hasSim[1] == oldHas2) return false;
 
             SharedPreferences.Editor ed = sp.edit();
             ed.putString(Common.KEY_CARRIER1, new1)
                     .putString(Common.KEY_CARRIER2, new2)
                     .putBoolean(Common.KEY_HAS_SIM1, hasSim[0])
                     .putBoolean(Common.KEY_HAS_SIM2, hasSim[1]);
-            // SIM 号码拿不到时不要覆盖旧值（可能上次拿到了）
-            if (!simNum[0].isEmpty()) ed.putString(Common.KEY_SIM_NUM1, simNum[0]);
-            if (!simNum[1].isEmpty()) ed.putString(Common.KEY_SIM_NUM2, simNum[1]);
             ed.apply();
             Log.i(TAG, "slots carrier1=" + new1 + " carrier2=" + new2
-                    + " hasSim=" + hasSim[0] + "/" + hasSim[1]
-                    + " num=" + (simNum[0].isEmpty() ? "-" : "有") + "/" + (simNum[1].isEmpty() ? "-" : "有"));
+                    + " hasSim=" + hasSim[0] + "/" + hasSim[1]);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "sync fail", t);
@@ -135,23 +125,6 @@ final class CarrierSlots {
         }
         if (v1 != null && !v1.isEmpty() && out[1].isEmpty()) out[1] = v1.trim();
         return out;
-    }
-
-    /** 取这张 SIM 的本机号码（可能为空：运营商未把号码写卡里 / 权限限制）。 */
-    private static String phoneOf(Context ctx, SubscriptionInfo si) {
-        try {
-            String n = si.getNumber();
-            if (n != null && !n.trim().isEmpty()) return Common.normPhone(n);
-        } catch (Throwable ignored) {}
-        try {
-            TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
-            if (tm != null) {
-                TelephonyManager sub = tm.createForSubscriptionId(si.getSubscriptionId());
-                String n2 = sub.getLine1Number();
-                if (n2 != null && !n2.trim().isEmpty()) return Common.normPhone(n2);
-            }
-        } catch (Throwable ignored) {}
-        return "";
     }
 
     private static String safe(String s) {

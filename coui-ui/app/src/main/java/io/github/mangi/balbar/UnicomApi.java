@@ -391,7 +391,8 @@ final class UnicomApi {
     private static void push(Context ctx, String balance, String remain) {
         try {
             int mask = slotsOfUnicom(ctx);
-            if (mask == 0) { Log.i(TAG, "skip push: 没插联通卡，数据只留在本模块"); return; }
+            int stale = Common.staleOtherMask(ctx, mask, "联通");
+            if (mask == 0 && stale == 0) { Log.i(TAG, "skip push: 没插联通卡，数据只留在本模块"); return; }
             Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
             if ((mask & 1) != 0) {
                 if (balance != null) i.putExtra(Common.EXTRA_BALANCE1, balance);
@@ -401,7 +402,6 @@ final class UnicomApi {
                 if (balance != null) i.putExtra(Common.EXTRA_BALANCE2, balance);
                 if (remain != null) i.putExtra(Common.EXTRA_REMAIN2, remain);
             }
-            int stale = Common.staleOtherMask(ctx, mask, "联通");
             if ((stale & 1) != 0) {
                 i.putExtra(Common.EXTRA_BALANCE1, "");
                 i.putExtra(Common.EXTRA_REMAIN1, "");

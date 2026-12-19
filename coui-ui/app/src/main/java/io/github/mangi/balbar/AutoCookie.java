@@ -5,8 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -22,54 +20,8 @@ final class AutoCookie {
 
     static final String TAG = "BalBarAuto";
     private static final String UNICOM = "com.sinovatech.unicom.ui";
-    private static Handler sHandler;
-    private static boolean sRunning;
 
     private AutoCookie() {
-    }
-
-    static void schedule(final Context ctx) {
-        if (sRunning) return;
-        sRunning = true;
-        if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
-        sHandler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                boolean auto = true;
-                try {
-                    auto = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                            .getBoolean(Common.KEY_AUTO_ON, true);
-                } catch (Throwable t) {
-                }
-                if (auto) {
-                    new Thread(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                CarrierAuto.runCycle(ctx);
-                            } catch (Throwable t) {
-                                Log.w(TAG, "cycle", t);
-                            }
-                        }
-                    }, "balbar-auto-cycle").start();
-                }
-                sHandler.postDelayed(this, intervalMs(ctx));
-            }
-        }, intervalMs(ctx));
-    }
-
-    static long intervalMs(Context ctx) {
-        int m = Common.DEFAULT_API_INTERVAL;
-        try {
-            m = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                    .getInt(Common.KEY_API_INTERVAL2,
-                            ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                                    .getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
-        } catch (Throwable ignored) {
-        }
-        if (m < 1) m = 1;
-        if (m > 1440) m = 1440;
-        return m * 60L * 1000L;
     }
 
     /** 读 Cookie。launchIfNeeded=true 时，若直读失败会拉起联通 App 再重试；成功后若为本次拉起则关闭联通。 */

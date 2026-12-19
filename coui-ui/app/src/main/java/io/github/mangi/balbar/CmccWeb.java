@@ -289,10 +289,6 @@ final class CmccWeb {
                 sp.edit().putString(Common.KEY_CMCC_COOKIE, mergeCookie(cookie, sc.toString())).apply();
                 Log.i(TAG, "set-cookie captured len=" + sc.length());
             }
-            if (okLogin) {
-                // 记下登录的是哪个号，双卡同运营商时用来判断该改哪一张卡的通知栏行
-                sp.edit().putString(Common.KEY_CMCC_PHONE, Common.normPhone(phone)).apply();
-            }
             pushCookieToSystemUi(ctx);
             return okLogin;
         } catch (Throwable t) { Log.w(TAG, "login", t); return false; }
@@ -565,14 +561,14 @@ final class CmccWeb {
                     if ((mask & 2) == 0 && spc.getBoolean(Common.KEY_HAS_SIM2, false)
                             && spc.getString(Common.KEY_CARRIER2, "").contains("移动")) stale |= 2;
                 } catch (Throwable ignored) {}
-                if (mask == 0) {
+                if (mask == 0 && stale == 0) {
                     Log.i(TAG, "skip push: 没插移动卡，数据只留在本模块");
                 } else {
                     // 双卡都是移动时两个槽都要推同一份数据，否则另一行会空（双卡移动此前整两行都不显示）
                     // 话费只用 fareBalance 的 curFee；拿不到就不推话费（以前回退用了套餐总量 MB，显示成「话费 174080 元」）
-                    String feeForPush = fee == null ? "" : fee;
+                    String feeForPush = fee;
                     // flow 是 MB 的数字；≥1024 换成 GB，否则带 MB 单位
-                    String flowDisp = flow == null ? "" : flow;
+                    String flowDisp = flow;
                     if (!flowDisp.isEmpty()) {
                         try {
                             if (flowDisp.matches("[0-9]+(\\.[0-9]+)?")) {
@@ -643,15 +639,17 @@ final class CmccWeb {
             String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
             boolean auto1 = l1.isEmpty();
             boolean auto2 = l2.isEmpty();
-            if ("移动".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
-                    && sp.getString(Common.KEY_CARRIER1, "").contains("移动"))) mask |= 1;
-            if ("移动".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
-                    && sp.getString(Common.KEY_CARRIER2, "").contains("移动"))) mask |= 2;
-            if (mask == 0 && (auto1 || auto2)) {
+            boolean m1 = "移动".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
+                    && sp.getString(Common.KEY_CARRIER1, "").contains("移动"));
+            boolean m2 = "移动".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
+                    && sp.getString(Common.KEY_CARRIER2, "").contains("移动"));
+            if ((!m1 && auto1) || (!m2 && auto2)) {
                 int s = slotOfCmcc(ctx);
-                if (s == 0 && auto1) mask |= 1;
-                if (s == 1 && auto2) mask |= 2;
+                if (s == 0 && auto1 && !m1) m1 = true;
+                if (s == 1 && auto2 && !m2) m2 = true;
             }
+            if (m1) mask |= 1;
+            if (m2) mask |= 2;
         } catch (Throwable ignored) {}
         return mask;
     }

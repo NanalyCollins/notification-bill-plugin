@@ -203,6 +203,15 @@ public class BalbarA11y extends AccessibilityService {
     private int slotOf(String pkg) {
         String kw = carrierKeyword(pkg);
         if (kw == null) return -1;
+        // 首页「登录的卡」明确指定了这个运营商的槽位时以它为准（和三个 slotsOf* 的映射一致）
+        try {
+            SharedPreferences sp = getSharedPreferences(Common.PREFS, MODE_PRIVATE);
+            String l1 = sp.getString(Common.KEY_SLOT1_LOGIN, "");
+            String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
+            if (kw.equals(l1)) return 0;
+            if (kw.equals(l2)) return 1;
+        } catch (Throwable ignored) {
+        }
         try {
             android.telephony.SubscriptionManager sm =
                     (android.telephony.SubscriptionManager) getSystemService(
@@ -279,7 +288,14 @@ public class BalbarA11y extends AccessibilityService {
     private void log(String s) {
         android.util.Log.i("BalBarA11y", s);
         try {
-            java.io.File f = new java.io.File(getFilesDir(), "a11y.log");
+            java.io.File dir = getFilesDir();
+            java.io.File f = new java.io.File(dir, "a11y.log");
+            // 日志有上限：超过 256KB 轮转一份 a11y.log.old，只保留最近两份
+            if (f.exists() && f.length() > 256 * 1024) {
+                java.io.File old = new java.io.File(dir, "a11y.log.old");
+                if (old.exists()) old.delete();
+                f.renameTo(old);
+            }
             java.io.FileWriter w = new java.io.FileWriter(f, true);
             w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss")
                     .format(new java.util.Date()) + " " + s + "\n");

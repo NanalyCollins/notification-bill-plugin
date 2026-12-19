@@ -141,30 +141,11 @@ final class Common {
     static final String KEY_CMCC_PKGS = "cmcc_pkgs";
     static final String EXTRA_CMCC_COOKIE = "cmcc_cookie";
 
-    /** 移动登录手机号（短信验证登录时填的）与两个卡槽的 SIM 号码（CarrierSlots 读取）。 */
-    static final String KEY_CMCC_PHONE = "cmcc_phone";
-    /** 移动通知栏卡槽手动指定（旧，已被 slot1_login/slot2_login 取代）。 */
-    static final String KEY_CMCC_SLOT_MANUAL = "cmcc_slot_manual";
     /** 首页「卡一 / 卡二 选择登录态」：值为 联通 / 广电 / 移动，空=按 SIM 自动识别。两者不可相同。 */
     static final String KEY_SLOT1_LOGIN = "slot1_login";
     static final String KEY_SLOT2_LOGIN = "slot2_login";
-    static final String KEY_SIM_NUM1 = "sim_num1";
-    static final String KEY_SIM_NUM2 = "sim_num2";
 
     private Common() {
-    }
-
-    /** 只留数字，去掉 +86 / 空格等，便于手机号比对。 */
-    static String normPhone(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c >= '0' && c <= '9') sb.append(c);
-        }
-        String d = sb.toString();
-        if (d.length() > 11) d = d.substring(d.length() - 11);
-        return d;
     }
 
     /**
@@ -182,25 +163,5 @@ final class Common {
         } catch (Throwable ignored) {
         }
         return stale;
-    }
-
-    /**
-     * 双卡同运营商时，用登录手机号把「该运营商占的槽位掩码」收窄到登录态对应的那一张卡。
-     * 拿不到号码/对不上时保持原掩码（两张都填）。
-     */
-    static int narrowByPhone(android.content.Context ctx, int mask, String loginPhone) {
-        try {
-            if (mask == 0 || (mask & (mask - 1)) == 0) return mask;   // 最多一个槽
-            String lp = normPhone(loginPhone);
-            if (lp.isEmpty()) return mask;
-            android.content.SharedPreferences sp =
-                    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
-            String n1 = normPhone(sp.getString(KEY_SIM_NUM1, ""));
-            String n2 = normPhone(sp.getString(KEY_SIM_NUM2, ""));
-            if ((mask & 1) != 0 && !n1.isEmpty() && n1.equals(lp)) return 1;
-            if ((mask & 2) != 0 && !n2.isEmpty() && n2.equals(lp)) return 2;
-        } catch (Throwable ignored) {
-        }
-        return mask;
     }
 }

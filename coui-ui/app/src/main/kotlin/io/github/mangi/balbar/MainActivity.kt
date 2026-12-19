@@ -437,7 +437,6 @@ private fun App() {
             .putInt(Common.KEY_API_INTERVAL1, iv1)
             .putInt(Common.KEY_API_INTERVAL2, iv2)
             .apply()
-        Ui.reschedule(ctx)
         toast("刷新频率已保存：卡1 $iv1 分钟 / 卡2 $iv2 分钟")
     }
 
@@ -529,7 +528,7 @@ private fun App() {
                     onPrefix = { prefix = it }, onSuffix = { suffix = it },
                     onFprefix = { fprefix = it }, onFsuffix = { fsuffix = it },
                     onInterval1 = { interval1 = it }, onInterval2 = { interval2 = it }, onEnabled = { enabled = it },
-                    onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); Ui.reschedule(ctx); ver++ },
+                    onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); ver++ },
                     onToggleAutoOpen = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON_OPEN, v).apply(); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
@@ -590,10 +589,8 @@ private fun OverviewTab(
     // 首页：卡一 / 卡二 各自选登录态（联通 / 广电 / 移动），两个不能选成一样的
     val ctxO = androidx.compose.ui.platform.LocalContext.current
     val spO = ctxO.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-    var login1 by remember { mutableStateOf(spO.getString(Common.KEY_SLOT1_LOGIN, "") ?: "") }
-    var login2 by remember { mutableStateOf(spO.getString(Common.KEY_SLOT2_LOGIN, "") ?: "") }
-    var menuSlot by remember { mutableStateOf(0) }
-    val slotAnchor = rememberCouiMenuAnchor()
+    var login1 by remember(state) { mutableStateOf(spO.getString(Common.KEY_SLOT1_LOGIN, "") ?: "") }
+    var login2 by remember(state) { mutableStateOf(spO.getString(Common.KEY_SLOT2_LOGIN, "") ?: "") }
 
     fun saveLogin(slot: Int, value: String) {
         val sp = ctxO.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
@@ -607,16 +604,7 @@ private fun OverviewTab(
             login2 = value
             sp.edit().putString(Common.KEY_SLOT2_LOGIN, value).apply()
         }
-        // 卡槽手动指定（移动那项）跟着同步：两张卡的登录态由这里决定，不再靠 KEY_CMCC_SLOT_MANUAL
-        val cmccSlot = when {
-            "移动" == login1 -> 1
-            "移动" == login2 -> 2
-            else -> 0
-        }
-        if (cmccSlot != 0) {
-            sp.edit().putInt(Common.KEY_CMCC_SLOT_MANUAL, cmccSlot).apply()
-        }
-        Thread { try { CmccWeb.sync(ctxO) } catch (_: Throwable) {} }.start()
+        // 整轮刷新由 onRefresh 统一触发（CarrierAuto 会按新映射重推三家并清掉旧槽）
         onRefresh()
     }
 
@@ -1180,14 +1168,6 @@ private fun SettingsTab(
             summary = { T("从浏览器 Cookies 库读 wx.10086.cn 的 d.sid / riskToken", CouiTextKind.ItemSummary) },
             onClick = {
                 Thread {
-                    // 填了手机号就记下来：双卡都是移动时用它比对 SIM 号码，只改登录态那张卡的通知栏行
-                    try {
-                        val typed = cmccPhone.trim()
-                        if (typed.isNotEmpty()) {
-                            ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                                .putString(Common.KEY_CMCC_PHONE, Common.normPhone(typed)).apply()
-                        }
-                    } catch (_: Throwable) {}
                     val ok = CmccCookieFinder.read(ctx) && CmccWeb.sync(ctx)
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         android.widget.Toast.makeText(ctx, if (ok) "已从浏览器读到 Cookie 并刷新移动数据" else "读不到浏览器 Cookie（请先在浏览器里登录）", android.widget.Toast.LENGTH_SHORT).show()

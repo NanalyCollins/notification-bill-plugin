@@ -325,15 +325,17 @@ final class CbnApi {
             String l2 = sp.getString(Common.KEY_SLOT2_LOGIN, "");
             boolean auto1 = l1.isEmpty();
             boolean auto2 = l2.isEmpty();
-            if ("广电".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
-                    && sp.getString(Common.KEY_CARRIER1, "").contains("广电"))) mask |= 1;
-            if ("广电".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
-                    && sp.getString(Common.KEY_CARRIER2, "").contains("广电"))) mask |= 2;
-            if (mask == 0 && (auto1 || auto2)) {
+            boolean m1 = "广电".equals(l1) || (auto1 && sp.getBoolean(Common.KEY_HAS_SIM1, false)
+                    && sp.getString(Common.KEY_CARRIER1, "").contains("广电"));
+            boolean m2 = "广电".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
+                    && sp.getString(Common.KEY_CARRIER2, "").contains("广电"));
+            if ((!m1 && auto1) || (!m2 && auto2)) {
                 int s = slotOfCbn(ctx);
-                if (s == 0 && auto1) mask |= 1;
-                if (s == 1 && auto2) mask |= 2;
+                if (s == 0 && auto1 && !m1) m1 = true;
+                if (s == 1 && auto2 && !m2) m2 = true;
             }
+            if (m1) mask |= 1;
+            if (m2) mask |= 2;
         } catch (Throwable ignored) {}
         return mask;
     }
@@ -432,7 +434,7 @@ final class CbnApi {
             try { KeepAlive.updateNotif(ctx); } catch (Throwable ignored) {}
             try { Notify.check(ctx); } catch (Throwable ignored) {}
             // 推给 SystemUI 更新面板（推给所有广电占着的卡槽；没插广电卡就不推）
-            if (maskCbn == 0) {
+            if (maskCbn == 0 && staleCbn == 0) {
                 Log.i(TAG, "skip push: 没插广电卡，数据只留在本模块");
             } else {
                 Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);

@@ -66,6 +66,9 @@ final class Bar {
     private static volatile boolean[] sShow = {true, true};
     /** vivo 原始下发的两行文本（含「本月已用」），刷新时用它重算。 */
     private static volatile String[] sOrig = {"", ""};
+    /** 上一次改写后写回参数的两行文本（用户把前后缀清空时，靠它识别二次进入的产物）。 */
+    private static volatile String sLastOut0 = "";
+    private static volatile String sLastOut1 = "";
 
     private Bar() {
     }
@@ -155,6 +158,8 @@ final class Bar {
             // 该卡没数据（null）就保留 vivo 原文那一行，别把它清空；只有显式隐藏（sShow=false 返回 ""）才清空
             if (!a0Null) args[0] = t1 == null ? s0 : t1;
             if (!a1Null) args[1] = t2 == null ? s1 : t2;
+            sLastOut0 = (!a0Null && t1 != null) ? String.valueOf(args[0]) : "";
+            sLastOut1 = (!a1Null && t2 != null) ? String.valueOf(args[1]) : "";
             log("rewrite -> [" + args[0] + "] [" + args[1] + "]");
         } catch (Throwable t) {
             log("rewrite failed: " + t);
@@ -166,7 +171,12 @@ final class Bar {
      * 返回 "" 表示隐藏该卡。
      */
     private static boolean isOurs(String s) {
-        return s != null && (s.contains(sFlowPrefix) || s.contains(sPrefix));
+        if (s == null || s.isEmpty()) return false;
+        // 前缀可能被用户清空：空串的 contains("") 恒为 true，必须排除，否则原文也当产物直接放行
+        if (!sFlowPrefix.isEmpty() && s.contains(sFlowPrefix)) return true;
+        if (!sPrefix.isEmpty() && s.contains(sPrefix)) return true;
+        // 前后缀都空的兜底：与上一次写出的文本完全一致视为二次进入
+        return s.equals(sLastOut0) || s.equals(sLastOut1);
     }
 
     /** 只记住 vivo 原始文本（含「已用」字样），避免把自己的输出当成原文。 */
@@ -487,6 +497,7 @@ final class Bar {
                 log("api interval = " + m + " min");
                 UnicomApi.restart(sApp);
                 try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
             }
             save();
             log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]

@@ -21,6 +21,16 @@ final class A11yKeeper {
     private static final String COMP = "io.github.collins.balbar/io.github.collins.balbar.BalbarA11y";
     private static Handler sHandler;
     private static boolean sStarted;
+    /** ensure() 要起 su 并等最多 6s，不能在主线程调，否则每 60s 卡一次主线程。 */
+    private static final java.util.concurrent.ExecutorService sEnsureExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "balbar-a11y-ensure");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
 
     private A11yKeeper() {
     }
@@ -63,7 +73,16 @@ final class A11yKeeper {
     }
 
     private static void tick(final Context ctx) {
-        ensure(ctx);
+        try {
+            sEnsureExec.execute(new Runnable() {
+                @Override
+                public void run() {
+                    try { ensure(ctx); } catch (Throwable t) { Log.w(TAG, "ensure", t); }
+                }
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "ensure submit fail", t);
+        }
         try {
             final SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
             if (!sp.getBoolean(Common.KEY_AUTO_ON, true)) return;   // 关闭定时刷新
