@@ -312,35 +312,82 @@ final class CmccWeb {
         return sb.toString();
     }
 
-    /** 系统浏览器（猜的是 vivo 系那几个）是否还活着。 */
-    private static boolean browserAlive() {
-        for (String pkg : new String[]{"com.acid.browser", "com.quark.browser", "com.vivo.browser"}) {
+    /** 有 cookie 来源的浏览器包（顺序即优先：vivo 系浏览器优先）。 */
+    private static final String[] BROWSERS = {"com.acid.browser", "com.vivo.browser", "com.quark.browser"};
+
+    /** 用指定浏览器（须已在跑）重读 cookie 再拉余量；成功返回 {json, cookie, csrf, resp}，否则 null。 */
+    private static String[] tryBrowserRenew(Context ctx, String pkg) {
+        for (int i = 0; i < 3; i++) {
             try {
-                Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pidof " + pkg});
-                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
-                String line = r.readLine();
-                p.waitFor();
-                if (line != null && line.trim().length() > 0) return true;
-            } catch (Throwable ignored) {}
+                if (!CmccCookieFinder.read(ctx)) { Thread.sleep(1200); continue; }
+                String ck2 = clean(prefs(ctx).getString(Common.KEY_CMCC_COOKIE, ""));
+                if (ck2.isEmpty()) { Thread.sleep(1200); continue; }
+                String csrf2 = fetchCsrf(ck2);
+                String resp2 = req("POST", API_MARGIN + "?t=" + System.currentTimeMillis(),
+                        "{}", "application/json", ck2, csrf2, null);
+                String json2 = dec(resp2.trim());
+                if (!json2.isEmpty()) {
+                    Log.i(TAG, "tryBrowserRenew ok via " + pkg + " len=" + ck2.length());
+                    return new String[]{json2, ck2, csrf2, resp2};
+                }
+            } catch (Throwable t) { Log.w(TAG, "tryBrowserRenew " + pkg, t); }
+            try { Thread.sleep(1200); } catch (Throwable ignored) {}
         }
+        return null;
+    }
+
+    /** 某个包是否已安装：优先 PackageManager，包可见性受限时退回 su pm path。 */
+    private static boolean hasPkg(Context ctx, String pkg) {
+        try {
+            if (ctx.getPackageManager().getPackageInfo(pkg, 0) != null) return true;
+        } catch (Throwable ignored) {}
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pm path " + pkg});
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            String line = r.readLine();
+            p.waitFor();
+            if (line != null && line.startsWith("package:")) return true;
+        } catch (Throwable ignored) {}
         return false;
     }
 
-    /** root 拉起浏览器，让它的 Cookies 库可读（ColorOS 把每个 App 数据隔在各自命名空间，进程不在就看不到库）。 */
-    private static void wakeBrowser() {
+    /** 该浏览器进程是否还活着（活着的才看得到它的 Cookies 库）。 */
+    private static boolean browserAlive(String pkg) {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pidof " + pkg});
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            String line = r.readLine();
+            p.waitFor();
+            return line != null && line.trim().length() > 0;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 找一个当前能读 cookie 的浏览器：优先已装且在跑的；都没在跑就返回第一个已装的（配合拉起）。 */
+    private static String pickBrowser(Context ctx, boolean onlyAlive) {
+        String fallback = null;
+        for (String pkg : BROWSERS) {
+            if (!hasPkg(ctx, pkg)) continue;
+            if (fallback == null) fallback = pkg;
+            if (browserAlive(pkg)) return pkg;
+        }
+        return onlyAlive ? null : fallback;
+    }
+
+    /** root 拉起指定浏览器，让它的 Cookies 库可读（ColorOS 把每个 App 数据隔在各自命名空间，进程不在就看不到库）。 */
+    private static void wakeBrowser(String pkg) {
         try {
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "monkey -p com.acid.browser -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"});
+                    "monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"});
             try { p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS); } catch (Throwable t) { try { p.destroy(); } catch (Throwable ignored) {} }
             Thread.sleep(2500);
         } catch (Throwable ignored) {}
     }
 
     /** 关掉刚拉起的浏览器（只在本次确实由我们拉起时调用）。 */
-    private static void closeBrowser() {
+    private static void closeBrowser(String pkg) {
         try {
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "am force-stop com.acid.browser"});
+                    "am force-stop " + pkg});
             p.waitFor();
         } catch (Throwable ignored) {}
     }
@@ -348,6 +395,7 @@ final class CmccWeb {
     /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true。 */
     static boolean sync(Context ctx) {
         try {
+            final long t0 = System.currentTimeMillis();
             SharedPreferences sp = prefs(ctx);
             String cookie = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
             if (cookie.isEmpty()) return false;
@@ -359,38 +407,50 @@ final class CmccWeb {
                 // Cookie 过期（手机上 d.sid 约 24h）：从浏览器库里重读最新 cookie 再试，
                 // 不比较“是否变了”——并发同步时另一个线程可能已经写入了新 cookie。
                 Log.w(TAG, "empty dec, 尝试自动续期（从浏览器重读 cookie）");
-                boolean waked = false;
+                java.util.List<String> waked = new java.util.ArrayList<>();
                 try {
-                    if (!browserAlive()) {
-                        Log.i(TAG, "renew: 浏览器没在跑，拉起一次");
-                        wakeBrowser();
-                        waked = true;
+                    String[] r = null;
+                    String alivePkg = null;
+                    for (String b : BROWSERS) {
+                        if (hasPkg(ctx, b) && browserAlive(b)) { alivePkg = b; break; }
                     }
-                    for (int i = 0; i < 4; i++) {
-                        if (!CmccCookieFinder.read(ctx)) { Thread.sleep(1500); continue; }
-                        String ck2 = clean(prefs(ctx).getString(Common.KEY_CMCC_COOKIE, ""));
-                        if (ck2.isEmpty()) { Thread.sleep(1500); continue; }
-                        String csrf2 = fetchCsrf(ck2);
-                        String resp2 = req("POST", API_MARGIN + "?t=" + System.currentTimeMillis(),
-                                "{}", "application/json", ck2, csrf2, null);
-                        String json2 = dec(resp2.trim());
-                        if (!json2.isEmpty()) {
-                            Log.i(TAG, "renew ok (cookie 已自动续期) len=" + ck2.length());
-                            cookie = ck2;
-                            csrf = csrf2;
-                            json = json2;
-                            resp = resp2;
-                            try { if (!Common.SYSTEMUI.equals(ctx.getPackageName())) pushCookieToSystemUi(ctx); } catch (Throwable ignored) {}
-                            break;
+                    // 按优先级列出要试的浏览器：已装的全部；正在跑的最先试
+                    java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
+                    if (alivePkg != null) order.add(alivePkg);
+                    for (String b : BROWSERS) if (hasPkg(ctx, b)) order.add(b);
+                    for (String b : order) {
+                        boolean alive = browserAlive(b);
+                        boolean ours = false;
+                        if (!alive) {
+                            Log.i(TAG, "renew: 浏览器没在跑，拉起 " + b);
+                            wakeBrowser(b);
+                            ours = true;
+                            waked.add(b);
                         }
-                        Thread.sleep(1500);
+                        r = tryBrowserRenew(ctx, b);
+                        if (r != null) break;
+                        if (ours) { try { closeBrowser(b); } catch (Throwable ignored) {} waked.remove(b); }
+                    }
+                    if (r != null) {
+                        Log.i(TAG, "renew ok (cookie 已自动续期)");
+                        json = r[0]; cookie = r[1]; csrf = r[2]; resp = r[3];
+                        try { if (!Common.SYSTEMUI.equals(ctx.getPackageName())) pushCookieToSystemUi(ctx); } catch (Throwable ignored) {}
                     }
                 } catch (Throwable t) { Log.w(TAG, "renew fail", t); }
-                finally { if (waked) { try { closeBrowser(); } catch (Throwable ignored) {} } }
+                finally {
+                    for (String w : waked) { try { closeBrowser(w); } catch (Throwable ignored) {} }
+                }
             }
             if (json.isEmpty()) {
-                prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
-                Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
+                // 并发同步时可能另一个线程刚刚成功写入（cmcc_last >= t0），别把它的成功标挫折
+                long last = 0L;
+                try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
+                if (last < t0) {
+                    prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
+                    Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
+                } else {
+                    Log.i(TAG, "empty dec but 另一线程已成功续期，忽略本次失败");
+                }
                 return false;
             }
             Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));

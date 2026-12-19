@@ -1090,17 +1090,23 @@ private fun SettingsTab(
     Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。移动短信码接口经常返回 4050（次数上限/限流），此时请用「粘贴 Cookie」；Cookie 里需含 d.sid 与 riskToken") {
         Item(
             icon = { VIcon(CouiIcons.Filled.CloudData) },
-            summary = { T("用系统浏览器打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },
+            summary = { T("选择浏览器打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },
             onClick = {
                 try {
-                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wx.10086.cn/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id=")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val url = "https://wx.10086.cn/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id="
+                    val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // 强制弹浏览器选择器：手机上可能装了多个浏览器，Chrome 的库读不到，需让用户自己选
+                    val chooser = android.content.Intent.createChooser(view, "选择浏览器打开移动登录页")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ctx.startActivity(chooser)
                 } catch (_: Throwable) {}
             },
         ) { T("浏览器登录（打开绑定页）") }
         RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.ShieldKey) },
-            summary = { T("从系统浏览器 Cookies 库读 wx.10086.cn 的 d.sid / riskToken", CouiTextKind.ItemSummary) },
+            summary = { T("从浏览器 Cookies 库读 wx.10086.cn 的 d.sid（vivo 浏览器 / 夸克 等都支持）", CouiTextKind.ItemSummary) },
             onClick = {
                 Thread {
                     val ok = CmccCookieFinder.read(ctx) && CmccWeb.sync(ctx)

@@ -16,6 +16,13 @@
         <package android:name="com.ai.obc.cbn.app" />
         <package android:name="com.greenpoint.android.mc10086.activity" />
         <package android:name="com.ct.client" />
+        <package android:name="com.acid.browser" />
+        <package android:name="com.vivo.browser" />
+        <package android:name="com.quark.browser" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.android.browser" />
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.jiaohua_browser" />
     </queries>
 
     <application
