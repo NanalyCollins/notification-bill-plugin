@@ -70,6 +70,12 @@ final class CarrierAuto {
         if (ops.contains("移动")) others.add(CMCC);
         if (ops.contains("电信")) others.add(CTCC);
 
+        // 有接口登录态（移动 Cookie / 广电 session）但本机没插对应卡的运营商，也照样走接口刷新
+        android.content.SharedPreferences msp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+        for (String p : new String[]{CBN, CMCC}) {
+            if (!others.contains(p) && hasLogin(msp, p)) others.add(p);
+        }
+
         if (ops.isEmpty() && installed(ctx, UNICOM)) hasUnicom = true;
 
         // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)时才跳转联通重取 Cookie，成功即关
@@ -97,7 +103,6 @@ final class CarrierAuto {
         }
 
         // 其它运营商：拉起 → 等无障碍读出 → 关闭
-        android.content.SharedPreferences msp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         for (String p : others) {
             if (p.equals(UNICOM)) continue;
             // 已有接口登录态时，不必装营业厅 App 也能拉（移动 Cookie / 广电 session）
