@@ -1087,7 +1087,28 @@ private fun SettingsTab(
     var cmccPhone by remember { mutableStateOf("") }
     var cmccCode by remember { mutableStateOf("") }
     var cmccCookie by remember { mutableStateOf("") }
+    var cmccSlot by remember { mutableStateOf(ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).getInt(Common.KEY_CMCC_SLOT_MANUAL, 0)) }
     Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。移动短信码接口经常返回 4050（次数上限/限流），此时请用「粘贴 Cookie」；Cookie 里需含 d.sid 与 riskToken") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Phone) },
+            summary = {
+                T(
+                    when (cmccSlot) {
+                        1 -> "只改通知栏卡1 那一行"
+                        2 -> "只改通知栏卡2 那一行"
+                        else -> "按登录手机号匹配 SIM 号码；匹配不到就两行都改"
+                    },
+                    CouiTextKind.ItemSummary
+                )
+            },
+            onClick = {
+                cmccSlot = (cmccSlot + 1) % 3
+                ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                    .putInt(Common.KEY_CMCC_SLOT_MANUAL, cmccSlot).apply()
+                Thread { try { CmccWeb.sync(ctx) } catch (_: Throwable) {} }.start()
+            },
+        ) { T("移动通知栏卡槽（" + when (cmccSlot) { 1 -> "卡1"; 2 -> "卡2"; else -> "自动" } + "）") }
+        RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.CloudData) },
             summary = { T("打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },

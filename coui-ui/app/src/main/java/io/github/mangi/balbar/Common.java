@@ -139,6 +139,8 @@ final class Common {
 
     /** 移动登录手机号（短信验证登录时填的）与两个卡槽的 SIM 号码（CarrierSlots 读取）。 */
     static final String KEY_CMCC_PHONE = "cmcc_phone";
+    /** 移动通知栏卡槽手动指定：0=自动、1=卡1、2=卡2（双移动卡自动识别不到时用）。 */
+    static final String KEY_CMCC_SLOT_MANUAL = "cmcc_slot_manual";
     static final String KEY_SIM_NUM1 = "sim_num1";
     static final String KEY_SIM_NUM2 = "sim_num2";
 

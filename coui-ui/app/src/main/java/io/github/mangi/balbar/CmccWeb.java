@@ -545,9 +545,19 @@ final class CmccWeb {
                     Log.i(TAG, "skip push: 没插移动卡，数据只留在本模块");
                 } else {
                     // 双卡都是移动时两个槽都要推同一份数据，否则另一行会空（双卡移动此前整两行都不显示）
-                    String feeForPush = fee.isEmpty() ? total : fee;
-                    // flow 是 MB 的纯数字（923），推给通知栏补上单位，否则显示 "剩余：923"
-                    String flowDisp = flow.isEmpty() ? "" : (flow.matches("[0-9]+(\\.[0-9]+)?") ? flow + "MB" : flow);
+                    // 话费只用 fareBalance 的 curFee；拿不到就不推话费（以前回退用了套餐总量 MB，显示成「话费 174080 元」）
+                    String feeForPush = fee == null ? "" : fee;
+                    // flow 是 MB 的数字；≥1024 换成 GB，否则带 MB 单位
+                    String flowDisp = flow == null ? "" : flow;
+                    if (!flowDisp.isEmpty()) {
+                        try {
+                            if (flowDisp.matches("[0-9]+(\\.[0-9]+)?")) {
+                                double v = Double.parseDouble(flowDisp);
+                                flowDisp = v >= 1024 ? String.format(java.util.Locale.US, "%.2fGB", v / 1024.0)
+                                        : flowDisp + "MB";
+                            }
+                        } catch (Throwable ignored) {}
+                    }
                     android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
                     if ((mask & 1) != 0) {
                         b.putExtra(Common.EXTRA_BALANCE1, feeForPush);
@@ -586,6 +596,12 @@ final class CmccWeb {
      * 双卡都是移动时返回 3（两个槽都要显示移动数据）。
      */
     static int slotsOfCmcc(Context ctx) {
+        // 用户手动指定了卡槽就按他的来（双卡都是移动、自动识别不到时用）
+        try {
+            int manual = prefs(ctx).getInt(Common.KEY_CMCC_SLOT_MANUAL, 0);
+            if (manual == 1) return 1;
+            if (manual == 2) return 2;
+        } catch (Throwable ignored) {}
         int mask = 0;
         try {
             SharedPreferences sp = prefs(ctx);
