@@ -23,28 +23,53 @@ final class CarrierSlots {
     /** 读一次并写入 prefs。返回是否有变化。 */
     static boolean sync(Context ctx) {
         try {
-            SubscriptionManager sm = (SubscriptionManager) ctx.getSystemService(
-                    Context.TELEPHONY_SUBSCRIPTION_SERVICE);
-            if (sm == null) return false;
-            List<SubscriptionInfo> list;
-            try {
-                list = sm.getActiveSubscriptionInfoList();
-            } catch (Throwable t) {
-                return false;
-            }
-            if (list == null || list.isEmpty()) return false;
-
             String[] slotName = new String[]{"", ""};
             boolean[] hasSim = new boolean[]{false, false};
-            for (SubscriptionInfo si : list) {
-                int idx = si.getSimSlotIndex();
-                if (idx < 0 || idx > 1) continue;
-                hasSim[idx] = true;
-                String raw = String.valueOf(si.getCarrierName()) + " "
-                        + String.valueOf(si.getDisplayName()) + " "
-                        + safe(si.getMccString()) + safe(si.getMncString());
-                String n = classify(raw);
-                if (!n.isEmpty()) slotName[idx] = n;
+
+            // 1) SubscriptionManager（正常路径）
+            try {
+                SubscriptionManager sm = (SubscriptionManager) ctx.getSystemService(
+                        Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+                List<SubscriptionInfo> list = sm == null ? null : sm.getActiveSubscriptionInfoList();
+                if (list != null) {
+                    for (SubscriptionInfo si : list) {
+                        int idx = si.getSimSlotIndex();
+                        if (idx < 0 || idx > 1) continue;
+                        hasSim[idx] = true;
+                        String raw = String.valueOf(si.getCarrierName()) + " "
+                                + String.valueOf(si.getDisplayName()) + " "
+                                + safe(si.getMccString()) + safe(si.getMncString());
+                        String n = classify(raw);
+                        if (!n.isEmpty()) slotName[idx] = n;
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "sm sync", t);
+            }
+
+            // 2) 权限被拒 / 列表为空（读取返回空或抛 SecurityException）时，用 root getprop 兜底。
+            //    gsm.sim.operator.alpha / numeric 多卡时是逗号分隔（按槽位顺序）。
+            if (slotName[0].isEmpty() || slotName[1].isEmpty() || (!hasSim[0] && !hasSim[1])) {
+                try {
+                    String a0 = prop("gsm.sim.operator.alpha");
+                    String a1 = prop("gsm.sim.operator.alpha.1");
+                    String n0 = prop("gsm.sim.operator.numeric");
+                    String n1 = prop("gsm.sim.operator.numeric.1");
+                    String[] pa = splitSlots(a0, a1);
+                    String[] pn = splitSlots(n0, n1);
+                    for (int i = 0; i < 2; i++) {
+                        boolean any = (pa[i] != null && !pa[i].isEmpty())
+                                || (pn[i] != null && !pn[i].isEmpty());
+                        if (any) hasSim[i] = true;
+                        if (slotName[i].isEmpty()) {
+                            String c = classify(pa[i]);
+                            if (c.isEmpty()) c = classify(pn[i]);
+                            if (!c.isEmpty()) slotName[i] = c;
+                        }
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "prop sync", t);
+                }
             }
 
             SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
@@ -70,6 +95,36 @@ final class CarrierSlots {
             Log.w(TAG, "sync fail", t);
             return false;
         }
+    }
+
+    /** 读一个系统属性（root）。 */
+    private static String prop(String key) {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "getprop " + key});
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()));
+            String line = r.readLine();
+            p.waitFor();
+            return line == null ? "" : line.trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 多卡属性可能是 "A,B"（逗号分隔，按槽位）也可能是 .1 单独一份；统一成 [slot0, slot1]。 */
+    private static String[] splitSlots(String v0, String v1) {
+        String[] out = new String[]{"", ""};
+        if (v0 != null && !v0.isEmpty()) {
+            if (v0.contains(",")) {
+                String[] parts = v0.split(",");
+                if (parts.length > 0) out[0] = parts[0].trim();
+                if (parts.length > 1) out[1] = parts[1].trim();
+            } else {
+                out[0] = v0.trim();
+            }
+        }
+        if (v1 != null && !v1.isEmpty() && out[1].isEmpty()) out[1] = v1.trim();
+        return out;
     }
 
     private static String safe(String s) {
