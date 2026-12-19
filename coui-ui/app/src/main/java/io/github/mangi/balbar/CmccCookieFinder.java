@@ -37,13 +37,26 @@ final class CmccCookieFinder {
             SQLiteDatabase db = SQLiteDatabase.openDatabase(out.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
             StringBuilder sb = new StringBuilder();
             java.util.HashSet<String> seen = new java.util.HashSet<String>();
-            Cursor c = db.rawQuery("select name,value from cookies where host_key like '%10086.cn%' and length(value)>0 order by host_key,name", null);
+            Cursor c = db.rawQuery("select host_key,name,value from cookies where host_key like '%10086.cn%' and length(value)>0 order by host_key,name", null);
+            // 只要 wx.10086.cn 自己的 cookie：带 `.10086.cn` 的通用域名 cookie（gdp_* / cmccssotoken 之类）
+            // 一路改名后会变成 9e4e5fa7244c6b6e_gdp_cs1，堆在请求头里能把接口挤 400/HTML
+            StringBuilder fallback = new StringBuilder();
             while (c.moveToNext()) {
-                String n = c.getString(0), v = c.getString(1);
-                if (n == null || v == null || v.isEmpty() || !seen.add(n)) continue;
+                String h = c.getString(0), n = c.getString(1), v = c.getString(2);
+                if (n == null || v == null || v.isEmpty()) continue;
+                boolean isWx = h != null && h.startsWith("wx.10086.cn");
+                if (!isWx) {
+                    if (fallback.length() < 2000 && fallback.indexOf(n + "=") < 0) {
+                        if (fallback.length() > 0) fallback.append("; ");
+                        fallback.append(n).append('=').append(v);
+                    }
+                    continue;
+                }
+                if (!seen.add(n)) continue;
                 if (sb.length() > 0) sb.append("; ");
                 sb.append(n).append('=').append(v);
             }
+            if (sb.length() == 0) sb.append(fallback);
             c.close(); db.close();
             String ck = sb.toString();
             if (ck.length() < 40 || !ck.contains("riskToken")) { Log.w(TAG, "cookie incomplete len=" + ck.length()); return false; }
