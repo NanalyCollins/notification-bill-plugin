@@ -192,8 +192,15 @@ final class UnicomApi {
             }
             try {
                 android.content.SharedPreferences.Editor ed = sp.edit();
-                if (flow != null) ed.putString(Common.KEY_REMAIN1, flow);
-                if (fee != null) ed.putString(Common.KEY_BALANCE1, fee);
+                int maskU = slotsOfUnicom(ctx);
+                if ((maskU & 1) != 0) {
+                    if (flow != null) ed.putString(Common.KEY_REMAIN1, flow);
+                    if (fee != null) ed.putString(Common.KEY_BALANCE1, fee);
+                }
+                if ((maskU & 2) != 0) {
+                    if (flow != null) ed.putString(Common.KEY_REMAIN2, flow);
+                    if (fee != null) ed.putString(Common.KEY_BALANCE2, fee);
+                }
                 // 顺带把首页其它项也存下：语音 / 积分 / 云盘 / 云智手机
                 String voice = item(resp, "voice", "number");
                 String voiceU = item(resp, "voice", "unit");
@@ -359,13 +366,35 @@ final class UnicomApi {
         return out.toString();
     }
 
+    /** 联通占着的槽位掩码：bit0=卡1、bit1=卡2；has_sim 信息缺失（老数据）时按联通在卡1 兜底。 */
+    static int slotsOfUnicom(Context ctx) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            boolean known = sp.getBoolean(Common.KEY_HAS_SIM1, false) || sp.getBoolean(Common.KEY_HAS_SIM2, false);
+            int mask = 0;
+            if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("联通")) mask |= 1;
+            if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("联通")) mask |= 2;
+            if (mask == 0 && !known) mask = 1;
+            return mask;
+        } catch (Throwable t) { return 1; }
+    }
+
     private static void push(Context ctx, String balance, String remain) {
         try {
+            int mask = slotsOfUnicom(ctx);
+            if (mask == 0) { Log.i(TAG, "skip push: 没插联通卡，数据只留在本模块"); return; }
             Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-            if (balance != null) i.putExtra(Common.EXTRA_BALANCE1, balance);
-            if (remain != null) i.putExtra(Common.EXTRA_REMAIN1, remain);
+            if ((mask & 1) != 0) {
+                if (balance != null) i.putExtra(Common.EXTRA_BALANCE1, balance);
+                if (remain != null) i.putExtra(Common.EXTRA_REMAIN1, remain);
+            }
+            if ((mask & 2) != 0) {
+                if (balance != null) i.putExtra(Common.EXTRA_BALANCE2, balance);
+                if (remain != null) i.putExtra(Common.EXTRA_REMAIN2, remain);
+            }
+            i.putExtra(Common.EXTRA_ENABLED, true);
             ctx.sendBroadcast(i);
-            Log.i(TAG, "pushed balance=" + balance + " remain=" + remain);
+            Log.i(TAG, "pushed slots mask=" + mask + " balance=" + balance + " remain=" + remain);
         } catch (Throwable t) {
             Log.w(TAG, "push failed", t);
         }

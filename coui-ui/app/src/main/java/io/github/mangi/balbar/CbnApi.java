@@ -316,6 +316,22 @@ final class CbnApi {
     }
 
     /** 用已存 session 拉广电余量；成功写入 卡2（广电）并推送。 */
+    /** 广电占着的槽位掩码：bit0=卡1、bit1=卡2、0=没有广电卡；查不到 has_sim 时退回 SubscriptionManager。 */
+    static int slotsOfCbn(Context ctx) {
+        int mask = 0;
+        try {
+            SharedPreferences sp = prefs(ctx);
+            if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("广电")) mask |= 1;
+            if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("广电")) mask |= 2;
+        } catch (Throwable ignored) {}
+        if (mask == 0) {
+            int s = slotOfCbn(ctx);
+            if (s == 0) mask |= 1;
+            if (s == 1) mask |= 2;
+        }
+        return mask;
+    }
+
     /** 广电真正占着的卡槽：0=卡1、1=卡2、-1=本机没插广电卡（没插卡就不推通知栏）。 */
     static int slotOfCbn(Context ctx) {
         try {
@@ -378,12 +394,13 @@ final class CbnApi {
                 }
             } catch (Throwable ignored) {}
             SharedPreferences.Editor ed = sp.edit();
-            int slotCbn = slotOfCbn(ctx);
-            if (slotCbn == 0) {
+            int maskCbn = slotsOfCbn(ctx);
+            if ((maskCbn & 1) != 0) {
                 ed.putString(Common.KEY_BALANCE1, bal);
                 ed.putString(Common.KEY_REMAIN1, rem);
                 ed.putString(Common.KEY_CARRIER1, "中国广电");
-            } else {
+            }
+            if ((maskCbn & 2) != 0) {
                 ed.putString(Common.KEY_BALANCE2, bal);
                 ed.putString(Common.KEY_REMAIN2, rem);
                 ed.putString(Common.KEY_CARRIER2, "中国广电");
@@ -406,29 +423,21 @@ final class CbnApi {
             try { KeepAlive.updateNotif(ctx); } catch (Throwable ignored) {}
             try { Notify.check(ctx); } catch (Throwable ignored) {}
             // 推给 SystemUI 更新面板（推给所有广电占着的卡槽；没插广电卡就不推）
-            if (slotCbn < 0) {
+            if (maskCbn == 0) {
                 Log.i(TAG, "skip push: 没插广电卡，数据只留在本模块");
             } else {
-                int mask = (slotCbn == 0) ? 1 : 2;
-                try {
-                    SharedPreferences psp = prefs(ctx);
-                    mask = 0;
-                    if (psp.getBoolean(Common.KEY_HAS_SIM1, false) && psp.getString(Common.KEY_CARRIER1, "").contains("广电")) mask |= 1;
-                    if (psp.getBoolean(Common.KEY_HAS_SIM2, false) && psp.getString(Common.KEY_CARRIER2, "").contains("广电")) mask |= 2;
-                    if (mask == 0) mask = (slotCbn == 0) ? 1 : 2;
-                } catch (Throwable ignored) {}
                 Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-                if ((mask & 1) != 0) {
+                if ((maskCbn & 1) != 0) {
                     i.putExtra(Common.EXTRA_BALANCE1, bal);
                     i.putExtra(Common.EXTRA_REMAIN1, rem);
                 }
-                if ((mask & 2) != 0) {
+                if ((maskCbn & 2) != 0) {
                     i.putExtra(Common.EXTRA_BALANCE2, bal);
                     i.putExtra(Common.EXTRA_REMAIN2, rem);
                 }
                 i.putExtra(Common.EXTRA_ENABLED, true);
                 ctx.sendBroadcast(i);
-                Log.i(TAG, "pushed slots mask=" + mask + " fee=" + bal + " flow=" + rem);
+                Log.i(TAG, "pushed slots mask=" + maskCbn + " fee=" + bal + " flow=" + rem);
             }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);

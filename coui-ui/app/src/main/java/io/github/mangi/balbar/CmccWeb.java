@@ -554,7 +554,20 @@ final class CmccWeb {
                     }
                     b.putExtra(Common.EXTRA_ENABLED, true);
                     ctx.sendBroadcast(b);
-                    Log.i(TAG, "pushed slots mask=" + mask + " balance=" + feeForPush + " remain=" + flow);
+                    // 同步落一份 prefs：App 里的小组件/常驻通知读的是 KEY_BALANCE/REMAIN1/2
+                    try {
+                        SharedPreferences.Editor ed3 = prefs(ctx).edit();
+                        if ((mask & 1) != 0) {
+                            ed3.putString(Common.KEY_BALANCE1, feeForPush).putString(Common.KEY_REMAIN1, flowDisp)
+                                    .putString(Common.KEY_CARRIER1, "中国移动");
+                        }
+                        if ((mask & 2) != 0) {
+                            ed3.putString(Common.KEY_BALANCE2, feeForPush).putString(Common.KEY_REMAIN2, flowDisp)
+                                    .putString(Common.KEY_CARRIER2, "中国移动");
+                        }
+                        ed3.apply();
+                    } catch (Throwable ignored) {}
+                    Log.i(TAG, "pushed slots mask=" + mask + " balance=" + feeForPush + " remain=" + flowDisp);
                 }
             } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
