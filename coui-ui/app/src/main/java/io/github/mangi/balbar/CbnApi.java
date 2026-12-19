@@ -405,16 +405,30 @@ final class CbnApi {
             try { BalbarWidget.updateAll(ctx); } catch (Throwable ignored) {}
             try { KeepAlive.updateNotif(ctx); } catch (Throwable ignored) {}
             try { Notify.check(ctx); } catch (Throwable ignored) {}
-            // 推给 SystemUI 更新面板（只推到广电真正占着的卡槽；没插广电卡就不推）
+            // 推给 SystemUI 更新面板（推给所有广电占着的卡槽；没插广电卡就不推）
             if (slotCbn < 0) {
                 Log.i(TAG, "skip push: 没插广电卡，数据只留在本模块");
             } else {
+                int mask = (slotCbn == 0) ? 1 : 2;
+                try {
+                    SharedPreferences psp = prefs(ctx);
+                    mask = 0;
+                    if (psp.getBoolean(Common.KEY_HAS_SIM1, false) && psp.getString(Common.KEY_CARRIER1, "").contains("广电")) mask |= 1;
+                    if (psp.getBoolean(Common.KEY_HAS_SIM2, false) && psp.getString(Common.KEY_CARRIER2, "").contains("广电")) mask |= 2;
+                    if (mask == 0) mask = (slotCbn == 0) ? 1 : 2;
+                } catch (Throwable ignored) {}
                 Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-                i.putExtra(slotCbn == 0 ? Common.EXTRA_BALANCE1 : Common.EXTRA_BALANCE2, bal);
-                i.putExtra(slotCbn == 0 ? Common.EXTRA_REMAIN1 : Common.EXTRA_REMAIN2, rem);
+                if ((mask & 1) != 0) {
+                    i.putExtra(Common.EXTRA_BALANCE1, bal);
+                    i.putExtra(Common.EXTRA_REMAIN1, rem);
+                }
+                if ((mask & 2) != 0) {
+                    i.putExtra(Common.EXTRA_BALANCE2, bal);
+                    i.putExtra(Common.EXTRA_REMAIN2, rem);
+                }
                 i.putExtra(Common.EXTRA_ENABLED, true);
                 ctx.sendBroadcast(i);
-                Log.i(TAG, "pushed slot" + (slotCbn + 1) + " fee=" + bal + " flow=" + rem);
+                Log.i(TAG, "pushed slots mask=" + mask + " fee=" + bal + " flow=" + rem);
             }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);

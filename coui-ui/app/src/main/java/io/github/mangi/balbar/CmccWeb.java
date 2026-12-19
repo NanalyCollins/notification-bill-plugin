@@ -535,23 +535,51 @@ final class CmccWeb {
             } catch (Throwable ignored) {}
             try {
                 if (!"com.android.systemui".equals(ctx.getPackageName())) pushCookieToSystemUi(ctx);
-                int slot = slotOfCmcc(ctx);
-                if (slot < 0) {
+                int mask = slotsOfCmcc(ctx);
+                if (mask == 0) {
                     Log.i(TAG, "skip push: 没插移动卡，数据只留在本模块");
                 } else {
-                    String bKey = slot == 0 ? Common.EXTRA_BALANCE1 : Common.EXTRA_BALANCE2;
-                    String rKey = slot == 0 ? Common.EXTRA_REMAIN1 : Common.EXTRA_REMAIN2;
+                    // 双卡都是移动时两个槽都要推同一份数据，否则另一行会空（双卡移动此前整两行都不显示）
+                    String feeForPush = fee.isEmpty() ? total : fee;
+                    // flow 是 MB 的纯数字（923），推给通知栏补上单位，否则显示 "剩余：923"
+                    String flowDisp = flow.isEmpty() ? "" : (flow.matches("[0-9]+(\\.[0-9]+)?") ? flow + "MB" : flow);
                     android.content.Intent b = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
-                    b.putExtra(bKey, total);
-                    b.putExtra(rKey, flow);
+                    if ((mask & 1) != 0) {
+                        b.putExtra(Common.EXTRA_BALANCE1, feeForPush);
+                        b.putExtra(Common.EXTRA_REMAIN1, flowDisp);
+                    }
+                    if ((mask & 2) != 0) {
+                        b.putExtra(Common.EXTRA_BALANCE2, feeForPush);
+                        b.putExtra(Common.EXTRA_REMAIN2, flowDisp);
+                    }
                     b.putExtra(Common.EXTRA_ENABLED, true);
                     ctx.sendBroadcast(b);
-                    Log.i(TAG, "pushed slot" + (slot + 1) + " balance=" + total + " remain=" + flow);
+                    Log.i(TAG, "pushed slots mask=" + mask + " balance=" + feeForPush + " remain=" + flow);
                 }
             } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }
+    }
+
+    /**
+     * 移动占着的槽位掩码：bit0=卡1、bit1=卡2，0=没有移动卡。
+     * 先读 CarrierSlots 写的 has_sim1/2 + carrier1/2（不依赖再次查询订阅），查不到再退回 SubscriptionManager。
+     * 双卡都是移动时返回 3（两个槽都要显示移动数据）。
+     */
+    static int slotsOfCmcc(Context ctx) {
+        int mask = 0;
+        try {
+            SharedPreferences sp = prefs(ctx);
+            if (sp.getBoolean(Common.KEY_HAS_SIM1, false) && sp.getString(Common.KEY_CARRIER1, "").contains("移动")) mask |= 1;
+            if (sp.getBoolean(Common.KEY_HAS_SIM2, false) && sp.getString(Common.KEY_CARRIER2, "").contains("移动")) mask |= 2;
+        } catch (Throwable ignored) {}
+        if (mask == 0) {
+            int s = slotOfCmcc(ctx);
+            if (s == 0) mask |= 1;
+            if (s == 1) mask |= 2;
+        }
+        return mask;
     }
 
     /** 移动真正占着的卡槽：0=卡1、1=卡2、-1=本机没插移动卡（没插卡就别推通知栏，数据只留本模块）。 */

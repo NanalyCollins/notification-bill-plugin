@@ -131,8 +131,10 @@ final class Bar {
             if (args == null || args.length < 2) return;
             if (!sEnabled) return;
             // 仅联网卡模式下，另一张卡传 null：视为不显示（保持空），不要给它挂话费
-            String s0 = args[0] == null ? "" : String.valueOf(args[0]);
-            String s1 = args[1] == null ? "" : String.valueOf(args[1]);
+            boolean a0Null = args[0] == null;
+            boolean a1Null = args[1] == null;
+            String s0 = a0Null ? "" : String.valueOf(args[0]);
+            String s1 = a1Null ? "" : String.valueOf(args[1]);
             // VivoStatusBarEx 会把改写后的文本再传给 VivoFlowDisplayView.setSimcardFlow，
             // 第二次进来时入参已经是我们的产物，必须原样放行，否则会被二次改写只剩话费。
             if (isOurs(s0) || isOurs(s1)) {
@@ -141,11 +143,13 @@ final class Bar {
             }
             rememberOrig(0, s0);
             rememberOrig(1, s1);
-            String t1 = s0.isEmpty() ? "" : text(0, s0);
-            String t2 = s1.isEmpty() ? "" : text(1, s1);
+            // 原文为空（比如双卡都是移动、手机管家不给这两行）也用我们自己的数据生成
+            String t1 = a0Null ? null : text(0, s0);
+            String t2 = a1Null ? null : text(1, s1);
             if (t1 == null && t2 == null) return;   // 无数据：保持 vivo 原文
-            args[0] = t1 == null ? "" : t1;
-            args[1] = t2 == null ? "" : t2;
+            // 该卡没数据（null）就保留 vivo 原文那一行，别把它清空；只有显式隐藏（sShow=false 返回 ""）才清空
+            if (!a0Null) args[0] = t1 == null ? s0 : t1;
+            if (!a1Null) args[1] = t2 == null ? s1 : t2;
             log("rewrite -> [" + args[0] + "] [" + args[1] + "]");
         } catch (Throwable t) {
             log("rewrite failed: " + t);
@@ -172,6 +176,12 @@ final class Bar {
         boolean any = false;
         StringBuilder sb = new StringBuilder();
         String carrier = carrierOf(original);
+        if (carrier.isEmpty()) {
+            try {
+                SharedPreferences sp = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                carrier = sp.getString(slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2, "");
+            } catch (Throwable ignored) {}
+        }
         String remain = remainOf(slot, original);
         if (remain != null && !remain.isEmpty()) {
             if (!carrier.isEmpty()) sb.append(carrier).append(' ');
@@ -185,7 +195,7 @@ final class Bar {
             sb.append(sPrefix).append(bal).append(sSuffix);
             any = true;
         }
-        return any ? sb.toString() : "";
+        return any ? sb.toString() : null;   // null = 没数据，不改写该卡
     }
 
     /** 这张卡的余额：优先用该卡读到/设置的值，否则用共享值。 */
@@ -492,7 +502,9 @@ final class Bar {
                 }
             }
             if (ex == null) return;
-            if (sOrig[0].isEmpty() && sOrig[1].isEmpty()) return;   // 还没拿到过原文，等 vivo 自己刷新
+            if (sOrig[0].isEmpty() && sOrig[1].isEmpty()
+                    && sBalance.isEmpty() && sBalance1.isEmpty() && sBalance2.isEmpty()
+                    && sRemain.isEmpty() && sRemain1.isEmpty() && sRemain2.isEmpty()) return;   // 完全没数据才等 vivo 自己刷新
             java.lang.reflect.Method set = barExCls.getMethod(
                     "setSimcardFlow", String.class, String.class);
             set.setAccessible(true);
