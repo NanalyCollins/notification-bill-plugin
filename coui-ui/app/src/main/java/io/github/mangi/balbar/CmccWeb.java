@@ -324,7 +324,7 @@ final class CmccWeb {
     private static String[] tryBrowserRenew(Context ctx, String pkg) {
         for (int i = 0; i < 3; i++) {
             try {
-                if (!CmccCookieFinder.read(ctx)) { Thread.sleep(1200); continue; }
+                if (!CmccCookieFinder.readFrom(ctx, pkg)) { Thread.sleep(1200); continue; }
                 String ck2 = clean(prefs(ctx).getString(Common.KEY_CMCC_COOKIE, ""));
                 if (ck2.isEmpty()) { Thread.sleep(1200); continue; }
                 String csrf2 = fetchCsrf(ck2);
@@ -367,15 +367,33 @@ final class CmccWeb {
         } catch (Throwable t) { return false; }
     }
 
-    /** 找一个当前能读 cookie 的浏览器：优先已装且在跑的；都没在跑就返回第一个已装的（配合拉起）。 */
+    /** 系统默认浏览器包名（设置里的默认浏览器），读不到返回 ""。 */
+    static String defaultBrowserPkg(Context ctx) {
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://wx.10086.cn/"));
+            i.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
+            android.content.pm.ResolveInfo ri = ctx.getPackageManager().resolveActivity(i, 0);
+            if (ri != null && ri.activityInfo != null) return ri.activityInfo.packageName;
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    /**
+     * 找一个当前能读 cookie 的浏览器：**默认浏览器优先**（用户在系统里设的那个），
+     * 再是已装且在跑的，最后是已装的第一个。只跟默认浏览器走，不主动挑别的。
+     */
     private static String pickBrowser(Context ctx, boolean onlyAlive) {
-        String fallback = null;
+        String def = defaultBrowserPkg(ctx);
+        if (!def.isEmpty() && hasPkg(ctx, def)) {
+            if (browserAlive(def)) return def;
+            if (!onlyAlive) return def;
+        }
         for (String pkg : BROWSERS) {
             if (!hasPkg(ctx, pkg)) continue;
-            if (fallback == null) fallback = pkg;
             if (browserAlive(pkg)) return pkg;
         }
-        return onlyAlive ? null : fallback;
+        return onlyAlive ? null : (def.isEmpty() ? null : def);
     }
 
     /** root 拉起指定浏览器，让它的 Cookies 库可读（ColorOS 把每个 App 数据隔在各自命名空间，进程不在就看不到库）。 */
@@ -415,14 +433,11 @@ final class CmccWeb {
                 java.util.List<String> waked = new java.util.ArrayList<>();
                 try {
                     String[] r = null;
-                    String alivePkg = null;
-                    for (String b : BROWSERS) {
-                        if (hasPkg(ctx, b) && browserAlive(b)) { alivePkg = b; break; }
-                    }
-                    // 按优先级列出要试的浏览器：已装的全部；正在跑的最先试
+                    // 只用默认浏览器（不再遍历其它浏览器乱跳）
                     java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
-                    if (alivePkg != null) order.add(alivePkg);
-                    for (String b : BROWSERS) if (hasPkg(ctx, b)) order.add(b);
+                    String def = defaultBrowserPkg(ctx);
+                    if (!def.isEmpty() && hasPkg(ctx, def)) order.add(def);
+                    else for (String b : BROWSERS) if (hasPkg(ctx, b) && browserAlive(b)) { order.add(b); break; }
                     for (String b : order) {
                         boolean alive = browserAlive(b);
                         boolean ours = false;

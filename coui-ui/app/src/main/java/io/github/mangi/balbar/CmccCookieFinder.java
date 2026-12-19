@@ -26,13 +26,32 @@ final class CmccCookieFinder {
     private CmccCookieFinder() {}
 
     static boolean read(Context ctx) {
+        return readWith(ctx, null);
+    }
+
+    /** 只从指定浏览器读（自动续期时用：只跟默认浏览器走）。 */
+    static boolean readFrom(Context ctx, String pkg) {
+        return readWith(ctx, pkg);
+    }
+
+    private static boolean readWith(Context ctx, String onlyPkg) {
         SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         File out = new File(ctx.getCacheDir(), "cmcc_cookies.db");
         try { if (out.exists()) out.delete(); } catch (Throwable ignored) {}
 
         boolean ok = false;
-        for (String pkg : PKGS) {
-            if (copyCookie(pkg, out)) { ok = true; Log.i(TAG, "copied from " + pkg); break; }
+        if (onlyPkg != null && !onlyPkg.isEmpty()) {
+            if (copyCookie(onlyPkg, out)) { ok = true; Log.i(TAG, "copied from " + onlyPkg); }
+        } else {
+            // 默认浏览器优先，其次才按 PKGS 顺序找
+            String def = CmccWeb.defaultBrowserPkg(ctx);
+            if (def != null && !def.isEmpty() && copyCookie(def, out)) {
+                ok = true; Log.i(TAG, "copied from " + def + " (default)");
+            }
+            if (!ok) for (String pkg : PKGS) {
+                if (pkg.equals(def)) continue;
+                if (copyCookie(pkg, out)) { ok = true; Log.i(TAG, "copied from " + pkg); break; }
+            }
         }
         if (!ok) { Log.w(TAG, "no browser cookie db"); return false; }
         try {

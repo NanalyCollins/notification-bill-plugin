@@ -1114,13 +1114,11 @@ private fun SettingsTab(
             summary = { T("打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },
             onClick = {
                 try {
+                    // 直接用默认浏览器打开（不再弹选择器，避免跳来跳去）
                     val url = "https://wx.10086.cn/website/bind/bindAccount/new?ys=2136959FW5611000001&yx=&touch_id="
                     val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    // 强制弹浏览器选择器：手机上可能装了多个浏览器，Chrome 的库读不到，需让用户自己选
-                    val chooser = android.content.Intent.createChooser(view, "打开方式")
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ctx.startActivity(chooser)
+                    ctx.startActivity(view)
                 } catch (_: Throwable) {}
             },
         ) { T("浏览器登录（打开绑定页）") }
