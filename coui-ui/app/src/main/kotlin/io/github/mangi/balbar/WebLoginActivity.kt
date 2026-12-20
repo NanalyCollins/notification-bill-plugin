@@ -13,25 +13,34 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.Scaffold
-import com.itos.coui.text.CouiTextKind
-import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
+import com.itos.coui.theme.LocalCouiTextStyle
 import com.itos.coui.topappbar.CouiTopAppBarButtonDefaults
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
-import com.itos.coui.topappbar.TopAppBar
+import com.itos.coui.topappbar.LargeTopAppBar
 import com.itos.coui.topappbar.TopAppBarButton
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** App 内 WebView 登录移动网页（COUI 顶栏 + WebView；不依赖系统浏览器，Chrome 加密 cookie 也能用）。 */
+/** App 内 WebView 登录移动网页（COUI 可折叠大标题 + WebView；不依赖系统浏览器，Chrome 加密 cookie 也能用）。 */
 class WebLoginActivity : ComponentActivity() {
 
     private var web: WebView? = null
@@ -45,13 +54,24 @@ class WebLoginActivity : ComponentActivity() {
                 val colors = CouiTheme.colorScheme
                 var canGoBack by remember { mutableStateOf(false) }
                 BackHandler(enabled = canGoBack) { web?.goBack() }
+                // COUI 标准可折叠大标题：滚动时大标题收起为紧凑标题
+                val behavior = CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior(canScroll = { true })
+                val header = behavior.state
+                val scope = rememberCoroutineScope()
+                val settleJob = remember { arrayOfNulls<Job>(1) }
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = colors.background,
                     topBar = {
-                        TopAppBar(
-                            title = { Text(text = "移动网页登录", kind = CouiTextKind.HomeTitle) },
-                            colors = CouiTopAppBarDefaults.colors(titleColor = colors.onSurface),
+                        LargeTopAppBar(
+                            title = {
+                                BasicText(
+                                    text = "移动网页登录",
+                                    style = LocalCouiTextStyle.current,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             actions = {
                                 TopAppBarButton(
                                     onClick = { saveAndSync() },
@@ -76,10 +96,14 @@ class WebLoginActivity : ComponentActivity() {
                                     )
                                 }
                             },
+                            scrollBehavior = behavior,
+                            dark = dark,
+                            colors = CouiTopAppBarDefaults.colors(titleColor = colors.onSurface, dark = dark),
                         )
                     },
                 ) { inner ->
-                    Box(Modifier.fillMaxSize().padding(inner)) {
+                    val padding = header.contentPadding(inner, LocalDensity.current)
+                    Box(Modifier.fillMaxSize().padding(padding)) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
@@ -102,6 +126,22 @@ class WebLoginActivity : ComponentActivity() {
                                                 }
                                             } catch (_: Throwable) {
                                             }
+                                        }
+                                    }
+                                    // WebView 不参与 Compose 嵌套滚动：把滚动增量喂给顶栏的折叠状态
+                                    setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                                        val dy = (oldScrollY - scrollY).toFloat()
+                                        if (dy < 0f) {
+                                            behavior.nestedScrollConnection.onPreScroll(
+                                                Offset(0f, dy), NestedScrollSource.UserInput)
+                                        } else if (dy > 0f) {
+                                            behavior.nestedScrollConnection.onPostScroll(
+                                                Offset.Zero, Offset(0f, dy), NestedScrollSource.UserInput)
+                                        }
+                                        settleJob[0]?.cancel()
+                                        settleJob[0] = scope.launch {
+                                            delay(150)
+                                            behavior.nestedScrollConnection.onPostFling(Velocity.Zero, Velocity.Zero)
                                         }
                                     }
                                     loadUrl(CmccWebView.LOGIN)

@@ -100,7 +100,7 @@ final class A11yKeeper {
 
             if (dueO) {
                 // App 进程只做无障碍保活 + 无接口登录态时拉起营业厅读屏；API 同步由 SystemUI 负责
-                sp.edit().putLong("auto_last_o", now).putLong("auto_last_u", now).apply();
+                sp.edit().putLong("auto_last_o", now).apply();
                 Log.i(TAG, "periodic a11y cycle (m2=" + m2 + "min)");
                 new Thread(new Runnable() {
                     @Override
@@ -108,14 +108,37 @@ final class A11yKeeper {
                         try { CarrierAuto.runA11yCycle(ctx); } catch (Throwable t) { Log.w(TAG, "cycle", t); }
                     }
                 }, "balbar-tick-cycle").start();
-            } else if (dueU) {
-                // 兜底：SystemUI 超过 2 个周期没同步（api_last 没更新）才由 App 补一次联通接口
+            }
+            if (dueU) {
+                // 兜底：SystemUI 超过 2 个周期没同步（对应 *_last 没更新）才由 App 补一次
+                sp.edit().putLong("auto_last_u", now).apply();
                 long lastApi = 0L;
                 try { lastApi = Long.parseLong(sp.getString(Common.KEY_API_LAST, "0")); } catch (Throwable ignored) {}
                 if (now - lastApi > 2L * m1 * 60000L) {
-                    sp.edit().putLong("auto_last_u", now).apply();
                     Log.i(TAG, "periodic unicom fallback (m1=" + m1 + "min)");
                     try { UnicomApi.syncAsync(ctx, false); } catch (Throwable t) { Log.w(TAG, "sync", t); }
+                }
+                long lastCbn = 0L;
+                try { lastCbn = Long.parseLong(sp.getString(Common.KEY_CBN_LAST, "0")); } catch (Throwable ignored) {}
+                if (now - lastCbn > 2L * m2 * 60000L
+                        && !sp.getString(Common.KEY_CBN_SESSION, "").isEmpty()) {
+                    Log.i(TAG, "periodic cbn fallback (m2=" + m2 + "min)");
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            try { CbnApi.sync(ctx); } catch (Throwable t) { Log.w(TAG, "cbn sync", t); }
+                        }
+                    }, "balbar-cbn-fb").start();
+                }
+                long lastCmcc = 0L;
+                try { lastCmcc = Long.parseLong(sp.getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
+                if (now - lastCmcc > 2L * m2 * 60000L
+                        && !sp.getString(Common.KEY_CMCC_COOKIE, "").isEmpty()) {
+                    Log.i(TAG, "periodic cmcc fallback (m2=" + m2 + "min)");
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            try { CmccWeb.sync(ctx); } catch (Throwable t) { Log.w(TAG, "cmcc sync", t); }
+                        }
+                    }, "balbar-cmcc-fb").start();
                 }
             }
         } catch (Throwable t) {

@@ -38,6 +38,7 @@ final class CbnApi {
 
     private static android.os.Handler sHandler;
     private static boolean sRunning;
+    private static Runnable sTick;
 
     private CbnApi() {}
 
@@ -58,21 +59,32 @@ final class CbnApi {
         if (sRunning) return;
         sRunning = true;
         if (sHandler == null) sHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-        sHandler.postDelayed(new Runnable() {
+        final Runnable tick = new Runnable() {
             @Override public void run() {
+                boolean auto = true;
+                String sid = "";
                 try {
                     SharedPreferences sp = prefs(ctx);
-                    boolean auto = sp.getBoolean(Common.KEY_AUTO_ON, true);
-                    String sid = sp.getString(Common.KEY_CBN_SESSION, "");
-                    if (auto && sid != null && !sid.isEmpty()) {
-                        new Thread(new Runnable() { @Override public void run() {
-                            try { sync(ctx); } catch (Throwable ignored) {}
-                        }}, "balbar-cbn").start();
-                    }
+                    auto = sp.getBoolean(Common.KEY_AUTO_ON, true);
+                    sid = sp.getString(Common.KEY_CBN_SESSION, "");
                 } catch (Throwable ignored) {}
-                sHandler.postDelayed(this, intervalMs(ctx));
+                if (!auto || sid == null || sid.isEmpty()) {
+                    sHandler.postDelayed(this, intervalMs(ctx));
+                    return;
+                }
+                final Runnable self = this;
+                new Thread(new Runnable() { @Override public void run() {
+                    boolean ok = false;
+                    try { ok = sync(ctx); } catch (Throwable ignored) {}
+                    long delay = intervalMs(ctx);
+                    // 失败（网络/超时）5 分钟后再试，别等一整个周期
+                    if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
+                    if (sTick == self) sHandler.postDelayed(self, delay);
+                }}, "balbar-cbn").start();
             }
-        }, intervalMs(ctx));
+        };
+        sTick = tick;
+        sHandler.postDelayed(tick, intervalMs(ctx));
     }
 
     static void restart(final Context ctx) {

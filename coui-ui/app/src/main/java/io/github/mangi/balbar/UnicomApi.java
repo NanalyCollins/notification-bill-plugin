@@ -40,6 +40,7 @@ final class UnicomApi {
 
     private static Handler sHandler;
     private static boolean sRunning;
+    private static Runnable sTick;
     /** 最近一次 sync 是否因登录态失效（响应收到但解析不到数据）失败；网络异常不算。 */
     private static volatile boolean sAuthFail;
 
@@ -55,7 +56,7 @@ final class UnicomApi {
         if (sRunning) return;
         sRunning = true;
         if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
-        sHandler.postDelayed(new Runnable() {
+        final Runnable tick = new Runnable() {
             @Override
             public void run() {
                 boolean auto = true;
@@ -63,26 +64,35 @@ final class UnicomApi {
                     auto = prefs(ctx).getBoolean(Common.KEY_AUTO_ON, true);
                 } catch (Throwable t) {
                 }
-                if (auto) {
-                    if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
-                        // SystemUI 侧：拉接口；Cookie 失效时请 App 进程续期（SystemUI 没有 su）
-                        new Thread(new Runnable() {
-                            @Override public void run() {
-                                boolean ok = false;
-                                try { ok = sync(ctx); } catch (Throwable ignored) {}
-                                // 只有登录态失效才请求续期；网络超时等不拉起联通 App
-                                if (!ok && sAuthFail) {
-                                    try { Common.requestRenew(ctx, Common.RENEW_UNICOM); } catch (Throwable ignored) {}
-                                }
-                            }
-                        }, "balbar-api-tick").start();
-                    } else {
-                        syncAsync(ctx, false);
-                    }
+                if (!auto) {
+                    sHandler.postDelayed(this, intervalMs(ctx));
+                    return;
                 }
-                sHandler.postDelayed(this, intervalMs(ctx));
+                if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
+                    // SystemUI 侧：拉接口；Cookie 失效时请 App 进程续期（SystemUI 没有 su）
+                    final Runnable self = this;
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            boolean ok = false;
+                            try { ok = sync(ctx); } catch (Throwable ignored) {}
+                            // 只有登录态失效才请求续期；网络超时等不拉起联通 App
+                            if (!ok && sAuthFail) {
+                                try { Common.requestRenew(ctx, Common.RENEW_UNICOM); } catch (Throwable ignored) {}
+                            }
+                            long delay = intervalMs(ctx);
+                            // 失败（网络/超时）5 分钟后再试，别等一整个周期
+                            if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
+                            if (sTick == self) sHandler.postDelayed(self, delay);
+                        }
+                    }, "balbar-api-tick").start();
+                } else {
+                    syncAsync(ctx, false);
+                    sHandler.postDelayed(this, intervalMs(ctx));
+                }
             }
-        }, intervalMs(ctx));
+        };
+        sTick = tick;
+        sHandler.postDelayed(tick, intervalMs(ctx));
     }
 
     /** 间隔改变后重新排程。 */

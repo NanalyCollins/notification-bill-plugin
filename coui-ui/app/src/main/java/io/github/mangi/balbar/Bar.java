@@ -548,31 +548,40 @@ final class Bar {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL1, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
-                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                        .putInt(Common.KEY_API_INTERVAL1, m).apply();
-                log("api interval1 = " + m + " min");
-                UnicomApi.restart(sApp);
+                SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                int old = spi.getInt(Common.KEY_API_INTERVAL1, -1);
+                if (old != m) {
+                    spi.edit().putInt(Common.KEY_API_INTERVAL1, m).apply();
+                    log("api interval1 = " + m + " min");
+                    UnicomApi.restart(sApp);
+                }
             }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL2) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL2, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
-                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                        .putInt(Common.KEY_API_INTERVAL2, m).apply();
-                log("api interval2 = " + m + " min");
-                try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
-                try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                int old = spi.getInt(Common.KEY_API_INTERVAL2, -1);
+                if (old != m) {
+                    spi.edit().putInt(Common.KEY_API_INTERVAL2, m).apply();
+                    log("api interval2 = " + m + " min");
+                    try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                    try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                }
             }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
-                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                        .putInt(Common.KEY_API_INTERVAL, m).apply();
-                log("api interval = " + m + " min");
-                UnicomApi.restart(sApp);
-                try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
-                try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                int old = spi.getInt(Common.KEY_API_INTERVAL, -1);
+                if (old != m) {
+                    spi.edit().putInt(Common.KEY_API_INTERVAL, m).apply();
+                    log("api interval = " + m + " min");
+                    UnicomApi.restart(sApp);
+                    try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                    try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                }
             }
             save();
             log("push applied: plan=" + sPlan[0] + "/" + sPlan[1]
