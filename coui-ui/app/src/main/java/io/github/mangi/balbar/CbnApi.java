@@ -455,7 +455,7 @@ final class CbnApi {
                     i.putExtra(Common.EXTRA_REMAIN2, "");
                 }
                 i.putExtra(Common.EXTRA_ENABLED, true);
-                ctx.sendBroadcast(i);
+                Common.sendToSystemUi(ctx, i);
                 Log.i(TAG, "pushed slots mask=" + maskCbn + " fee=" + bal + " flow=" + rem);
             }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);

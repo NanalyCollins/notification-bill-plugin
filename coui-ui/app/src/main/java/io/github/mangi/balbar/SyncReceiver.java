@@ -13,13 +13,14 @@ import org.json.JSONObject;
  * SystemUI -> App 的两条通道：
  *  - ACTION_SYNC：同步到的数据回传，写入 App prefs 并刷新统计/提醒/小组件；
  *  - ACTION_RENEW：SystemUI 进程没有 su，Cookie/浏览器续期回 App 做。
- * 只接受 SystemUI uid 发来的广播。
+ * 主通道是 SyncProvider.call()（避免 SystemUI 发非 protected 广播触发 am_wtf），
+ * 广播只作为 provider 不可用时的降级。两条通道都校验发送方是 SystemUI。
  */
 public final class SyncReceiver extends BroadcastReceiver {
 
     private static final String TAG = "BalBarSync";
 
-    private static boolean fromSystemUi(Context context, BroadcastReceiver r) {
+    static boolean fromSystemUi(Context context, BroadcastReceiver r) {
         int uid = -1;
         try {
             uid = r.getSentFromUid();
@@ -46,33 +47,19 @@ public final class SyncReceiver extends BroadcastReceiver {
                 Log.w(TAG, "reject sender for " + action);
                 return;
             }
-            final Context app = context.getApplicationContext();
             if (Common.ACTION_RENEW.equals(action)) {
-                final String kind = intent.getStringExtra(Common.EXTRA_RENEW_KIND);
-                Log.i(TAG, "renew request kind=" + kind);
-                new Thread(new Runnable() {
-                    @Override public void run() {
-                        try {
-                            if (Common.RENEW_UNICOM.equals(kind)) {
-                                // 清掉 pushed_sig：即使 App 侧 cookie 没变，也强制把最新 cookie 推回 SystemUI
-                                app.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                                        .edit().remove("pushed_sig").apply();
-                                AutoCookie.refresh(app, true);
-                                UnicomApi.sync(app);
-                            } else if (Common.RENEW_CMCC.equals(kind)) {
-                                // 清掉 cmcc_pushed：强制把 App 侧有效 cookie 推回 SystemUI
-                                app.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
-                                        .edit().remove("cmcc_pushed").apply();
-                                CmccWeb.sync(app);
-                            }
-                        } catch (Throwable t) {
-                            Log.w(TAG, "renew fail", t);
-                        }
-                    }
-                }, "balbar-renew").start();
+                startRenew(context, intent.getStringExtra(Common.EXTRA_RENEW_KIND));
                 return;
             }
-            String json = intent.getStringExtra(Common.EXTRA_SYNC_JSON);
+            applySync(context, intent.getStringExtra(Common.EXTRA_SYNC_JSON));
+        } catch (Throwable t) {
+            Log.w(TAG, "apply fail", t);
+        }
+    }
+
+    /** 写入回传的数据并刷新统计/提醒/小组件/常驻通知。 */
+    static void applySync(Context context, String json) {
+        try {
             if (json == null || json.isEmpty()) return;
             JSONObject o = new JSONObject(json);
             SharedPreferences sp = context.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
@@ -85,6 +72,7 @@ public final class SyncReceiver extends BroadcastReceiver {
                 else ed.putString(k, String.valueOf(v));
             }
             ed.apply();
+            final Context app = context.getApplicationContext();
             new Thread(new Runnable() {
                 @Override public void run() {
                     try { StatsStore.recordFromPrefs(app); } catch (Throwable ignored) {}
@@ -94,7 +82,33 @@ public final class SyncReceiver extends BroadcastReceiver {
                 }
             }, "balbar-sync-apply").start();
         } catch (Throwable t) {
-            Log.w(TAG, "apply fail", t);
+            Log.w(TAG, "applySync fail", t);
         }
+    }
+
+    /** 在 App 进程做续期（读浏览器/联通 Cookies 库需要 su）。 */
+    static void startRenew(Context context, final String kind) {
+        Log.i(TAG, "renew request kind=" + kind);
+        final Context app = context.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (Common.RENEW_UNICOM.equals(kind)) {
+                        // 清掉 pushed_sig：即使 App 侧 cookie 没变，也强制把最新 cookie 推回 SystemUI
+                        app.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+                                .edit().remove("pushed_sig").apply();
+                        AutoCookie.refresh(app, true);
+                        UnicomApi.sync(app);
+                    } else if (Common.RENEW_CMCC.equals(kind)) {
+                        // 清掉 cmcc_pushed：强制把 App 侧有效 cookie 推回 SystemUI
+                        app.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+                                .edit().remove("cmcc_pushed").apply();
+                        CmccWeb.sync(app);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "renew fail", t);
+                }
+            }
+        }, "balbar-renew").start();
     }
 }

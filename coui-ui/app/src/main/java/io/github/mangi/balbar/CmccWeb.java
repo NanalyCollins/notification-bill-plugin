@@ -500,6 +500,20 @@ final class CmccWeb {
                 }
             } catch (Throwable ignored) {}
 
+            if (flow.isEmpty() && total.isEmpty()) {
+                // 解密成功但业务失败（如 {"status":400,"message":"非法请求"}）：不能当成功写空值
+                long last = 0L;
+                try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
+                if (last < t0) {
+                    prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
+                    Log.w(TAG, "margin no data: " + json.substring(0, Math.min(160, json.length())));
+                    if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
+                        try { Common.requestRenew(ctx, Common.RENEW_CMCC); } catch (Throwable ignored) {}
+                    }
+                }
+                return false;
+            }
+
             // 套餐名（GET getMainPlan）
             String pack = "";
             try {
@@ -603,7 +617,7 @@ final class CmccWeb {
                         b.putExtra(Common.EXTRA_REMAIN2, "");
                     }
                     b.putExtra(Common.EXTRA_ENABLED, true);
-                    ctx.sendBroadcast(b);
+                    Common.sendToSystemUi(ctx, b);
                     // 同步落一份 prefs：App 里的小组件/常驻通知读的是 KEY_BALANCE/REMAIN1/2
                     try {
                         SharedPreferences.Editor ed3 = prefs(ctx).edit();
@@ -691,8 +705,11 @@ final class CmccWeb {
     private static String parsePkgs(String qr) {
         try {
             org.json.JSONObject root = new org.json.JSONObject(qr);
-            org.json.JSONObject rd = root.optJSONObject("data").optJSONObject("resultData");
+            org.json.JSONObject data = root.optJSONObject("data");
+            org.json.JSONObject rd = data == null ? null : data.optJSONObject("resultData");
+            if (rd == null) return "";
             org.json.JSONObject list = rd.optJSONObject("planRemianFlowList");
+            if (list == null) return "";
             org.json.JSONArray flows = list.optJSONArray("planRemianFlow");
             if (flows == null) return "";
             StringBuilder sb = new StringBuilder();

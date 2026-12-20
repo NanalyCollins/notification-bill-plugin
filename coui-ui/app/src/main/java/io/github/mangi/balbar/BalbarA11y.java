@@ -63,6 +63,11 @@ public class BalbarA11y extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         log("service connected");
+        // 无障碍服务被系统绑定即启动 60s 调度（不依赖 KeepAlive 是否已起来）
+        try {
+            A11yKeeper.schedule(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

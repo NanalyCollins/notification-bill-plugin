@@ -26,6 +26,10 @@ final class AutoCookie {
 
     /** 读 Cookie。launchIfNeeded=true 时，若直读失败会拉起联通 App 再重试；成功后若为本次拉起则关闭联通。 */
     static boolean refresh(Context ctx, boolean launchIfNeeded) {
+        if (!new File("/system/bin/su").exists()) {
+            Log.w(TAG, "no su in this process, skip cookie read");
+            return false;
+        }
         SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         if (!sp.getBoolean(Common.KEY_API_ON, false)) {
             Log.w(TAG, "api off, skip cookie read");

@@ -201,9 +201,30 @@ final class Common {
         }
     }
 
+    /** SystemUI -> App 的 provider 通道（主通道；广播只作降级）。 */
+    static final String SYNC_AUTHORITY = "io.github.collins.balbar.sync";
+
+    /** 发给 SystemUI：在 SystemUI 进程内直接本地应用（避免自己给自己发非 protected 广播触发 am_wtf），否则广播。 */
+    static void sendToSystemUi(android.content.Context ctx, android.content.Intent i) {
+        if (SYSTEMUI.equals(ctx.getPackageName())) {
+            Bar.applyLocal(i);
+        } else {
+            ctx.sendBroadcast(i);
+        }
+    }
+
     /** SystemUI -> App：请求续期（只在 SystemUI 进程调用；App 进程有 su 才能读浏览器/联通库）。 */
     static void requestRenew(android.content.Context ctx, String kind) {
         if (!SYSTEMUI.equals(ctx.getPackageName())) return;
+        try {
+            android.os.Bundle b = new android.os.Bundle();
+            b.putString(EXTRA_RENEW_KIND, kind);
+            ctx.getContentResolver().call(
+                    android.net.Uri.parse("content://" + SYNC_AUTHORITY),
+                    "renew", null, b);
+            return;
+        } catch (Throwable ignored) {
+        }
         try {
             android.content.Intent i = new android.content.Intent(ACTION_RENEW).setPackage(APP);
             i.putExtra(EXTRA_RENEW_KIND, kind);
@@ -215,6 +236,7 @@ final class Common {
     /** SystemUI -> App：把刚同步到的数据回传（只在 SystemUI 进程调用）。 */
     static void pushDataToApp(android.content.Context ctx) {
         if (!SYSTEMUI.equals(ctx.getPackageName())) return;
+        String json = null;
         try {
             android.content.SharedPreferences sp =
                     ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
@@ -225,8 +247,22 @@ final class Common {
                 Object v = all.get(k);
                 if (v != null) o.put(k, v);
             }
+            json = o.toString();
+        } catch (Throwable ignored) {
+        }
+        if (json == null) return;
+        try {
+            android.os.Bundle b = new android.os.Bundle();
+            b.putString(EXTRA_SYNC_JSON, json);
+            ctx.getContentResolver().call(
+                    android.net.Uri.parse("content://" + SYNC_AUTHORITY),
+                    "pushData", null, b);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
             android.content.Intent i = new android.content.Intent(ACTION_SYNC).setPackage(APP);
-            i.putExtra(EXTRA_SYNC_JSON, o.toString());
+            i.putExtra(EXTRA_SYNC_JSON, json);
             ctx.sendBroadcast(i);
         } catch (Throwable ignored) {
         }

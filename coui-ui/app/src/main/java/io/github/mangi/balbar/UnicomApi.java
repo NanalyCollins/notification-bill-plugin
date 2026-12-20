@@ -40,6 +40,8 @@ final class UnicomApi {
 
     private static Handler sHandler;
     private static boolean sRunning;
+    /** 最近一次 sync 是否因登录态失效（响应收到但解析不到数据）失败；网络异常不算。 */
+    private static volatile boolean sAuthFail;
 
     private UnicomApi() {
     }
@@ -68,7 +70,8 @@ final class UnicomApi {
                             @Override public void run() {
                                 boolean ok = false;
                                 try { ok = sync(ctx); } catch (Throwable ignored) {}
-                                if (!ok) {
+                                // 只有登录态失效才请求续期；网络超时等不拉起联通 App
+                                if (!ok && sAuthFail) {
                                     try { Common.requestRenew(ctx, Common.RENEW_UNICOM); } catch (Throwable ignored) {}
                                 }
                             }
@@ -122,6 +125,7 @@ final class UnicomApi {
 
     /** 同步拉取。成功返回 true。 */
     static boolean sync(Context ctx) {
+        sAuthFail = false;
         SharedPreferences sp = prefs(ctx);
         if (!sp.getBoolean(K_ON, false)) {
             Log.i(TAG, "api off");
@@ -140,7 +144,8 @@ final class UnicomApi {
 
         // 把登录态/配置推给 SystemUI：SystemUI 常驻不被冻结，由它在后台独立定时拉联通接口
         // 注意：只在配置真正变化时推送，否则 SystemUI 每次 sync 成功都会再广播回来 → 自激死循环
-        try {
+        // SystemUI 进程自己不推（否则 SystemUI 发非 protected 广播会被 AM 打 wtf）
+        if (!Common.SYSTEMUI.equals(ctx.getPackageName())) try {
             int iv = sp.getInt(Common.KEY_API_INTERVAL1,
                     sp.getInt(Common.KEY_API_INTERVAL, Common.DEFAULT_API_INTERVAL));
             String sig = cookie.hashCode() + "|" + appId + "|" + iv;
@@ -195,6 +200,7 @@ final class UnicomApi {
             String flowUnit = item(resp, "flow", "unit");
             String flow = flowNum == null ? null : flowNum + (flowUnit == null ? "" : flowUnit);
             if (fee == null && flow == null) {
+                sAuthFail = true;   // 收到响应但解析不到数据：多半是 Cookie 失效
                 String head = resp.length() > 160 ? resp.substring(0, 160) : resp;
                 setMsg(ctx, "HTTP " + code + " 未解析到数据：" + head);
                 Log.w(TAG, "parsed nothing: " + head);
@@ -427,7 +433,7 @@ final class UnicomApi {
                 i.putExtra(Common.EXTRA_REMAIN2, "");
             }
             i.putExtra(Common.EXTRA_ENABLED, true);
-            ctx.sendBroadcast(i);
+            Common.sendToSystemUi(ctx, i);
             Log.i(TAG, "pushed slots mask=" + mask + " balance=" + balance + " remain=" + remain);
         } catch (Throwable t) {
             Log.w(TAG, "push failed", t);

@@ -35,6 +35,10 @@ final class CmccCookieFinder {
     }
 
     private static boolean readWith(Context ctx, String onlyPkg) {
+        if (!new File("/system/bin/su").exists()) {
+            Log.w(TAG, "no su in this process, skip cookie read");
+            return false;
+        }
         SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
         File out = new File(ctx.getCacheDir(), "cmcc_cookies.db");
         try { if (out.exists()) out.delete(); } catch (Throwable ignored) {}

@@ -383,6 +383,21 @@ final class Bar {
             sApp.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
+                    // 只接受本模块 App 发来的广播（receiver 是 EXPORTED，防止其它应用伪造余额/cookie）
+                    try {
+                        int uid = getSentFromUid();
+                        int appUid = -1;
+                        try {
+                            appUid = context.getPackageManager()
+                                    .getApplicationInfo(Common.APP, 0).uid;
+                        } catch (Throwable ignored) {
+                        }
+                        if (uid >= 0 && appUid >= 0 && uid != appUid) {
+                            log("reject push from uid=" + uid + " app=" + appUid);
+                            return;
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     apply(intent);
                 }
             }, f, Context.RECEIVER_EXPORTED);
@@ -390,6 +405,20 @@ final class Bar {
             log("push receiver registered");
         } catch (Throwable t) {
             log("registerReceiver failed: " + t);
+        }
+    }
+
+    /** SystemUI 进程内直接应用（等价于收到 ACTION_PUSH 广播，切回主线程）。 */
+    static void applyLocal(final Intent i) {
+        try {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    apply(i);
+                }
+            });
+        } catch (Throwable t) {
+            log("applyLocal failed: " + t);
         }
     }
 

@@ -1224,6 +1224,22 @@ private fun SettingsTab(
     }
     RowDivider()
 
+    Group(title = "保活", footer = "若系统杀后台导致定时刷新停止，请在系统设置里允许自启动、关闭电池优化") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.Radar) },
+            summary = { T("打开应用详情：自启动 / 电池优化 / 后台高耗电", CouiTextKind.ItemSummary) },
+            onClick = {
+                try {
+                    val i = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", ctx.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ctx.startActivity(i)
+                } catch (_: Throwable) {
+                }
+            },
+        ) { T("系统设置") }
+    }
+
     Group(title = "关于", footer = "通知栏话费插件 · LSPosed 模块") {
         Item(
             icon = { VIcon(CouiIcons.Filled.SafeBox) },

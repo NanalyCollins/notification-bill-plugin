@@ -43,10 +43,19 @@ public class KeepAlive extends Service {
         } catch (Throwable t) {
             Log.w("BalBarKeep", "api schedule failed: " + t);
         }
+        try {
+            KeepAliveJobService.schedule(this);   // 15 分钟兜底 Job：服务被杀后由系统拉起
+        } catch (Throwable t) {
+            Log.w("BalBarKeep", "job schedule failed: " + t);
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        try {
+            A11yKeeper.schedule(this);   // 幂等：服务被重新拉起时补一次调度
+        } catch (Throwable ignored) {
+        }
         return START_STICKY;
     }
 

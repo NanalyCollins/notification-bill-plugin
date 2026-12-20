@@ -2,7 +2,5 @@
 <resources>
     <string-array name="xposed_scope">
         <item>com.android.systemui</item>
-        <item>com.sinovatech.unicom.ui</item>
-        <item>com.ai.obc.cbn.app</item>
     </string-array>
 </resources>
