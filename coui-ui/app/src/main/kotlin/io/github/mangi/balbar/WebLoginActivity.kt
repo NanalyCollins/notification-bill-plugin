@@ -8,23 +8,28 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.itos.coui.button.Button
-import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
+import com.itos.coui.topappbar.CouiTopAppBarButtonDefaults
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.TopAppBar
+import com.itos.coui.topappbar.TopAppBarButton
 
 /** App 内 WebView 登录移动网页（COUI 顶栏 + WebView；不依赖系统浏览器，Chrome 加密 cookie 也能用）。 */
 class WebLoginActivity : ComponentActivity() {
@@ -48,18 +53,28 @@ class WebLoginActivity : ComponentActivity() {
                             title = { Text(text = "移动网页登录", kind = CouiTextKind.HomeTitle) },
                             colors = CouiTopAppBarDefaults.colors(titleColor = colors.onSurface),
                             actions = {
-                                Button(
-                                    text = "读取并保存",
+                                TopAppBarButton(
                                     onClick = { saveAndSync() },
-                                    dark = dark,
-                                    style = CouiButtonStyle.Primary,
-                                )
-                                Button(
-                                    text = "关闭",
+                                    style = CouiTopAppBarButtonDefaults.style(dark),
+                                    themeTint = CouiTheme.materialTintFor(dark),
+                                ) {
+                                    Image(
+                                        painter = rememberVectorPainter(CouiIcons.Filled.SafeBox),
+                                        contentDescription = "读取并保存",
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                                TopAppBarButton(
                                     onClick = { finish() },
-                                    dark = dark,
-                                    style = CouiButtonStyle.Secondary,
-                                )
+                                    style = CouiTopAppBarButtonDefaults.style(dark),
+                                    themeTint = CouiTheme.materialTintFor(dark),
+                                ) {
+                                    Image(
+                                        painter = rememberVectorPainter(CouiIcons.Filled.Close),
+                                        contentDescription = "关闭",
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             },
                         )
                     },
