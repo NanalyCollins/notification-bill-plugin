@@ -80,7 +80,11 @@ final class AutoCookie {
             c.close();
             db.close();
             String ck = sb.toString();
-            if (ck.length() < 60 || !(ck.contains("a_token=") || ck.contains("TOKEN_UID"))) {
+            // 联通 App 13.3（2026-12 更新）起 WebView 不再写 a_token/TOKEN_UID，改由 ecs_token/t3_token/c_mobile 等标识登录态
+            boolean hasLogin = ck.contains("a_token=") || ck.contains("TOKEN_UID")
+                    || ck.contains("ecs_token=") || ck.contains("t3_token=")
+                    || ck.contains("c_mobile=") || ck.contains("u_account=");
+            if (ck.length() < 60 || !hasLogin) {
                 Log.w(TAG, "cookie no token len=" + ck.length());
                 if (launchIfNeeded) killUnicom();
                 return false;
