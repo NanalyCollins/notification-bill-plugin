@@ -275,6 +275,7 @@ final class UnicomApi {
                     .putBoolean(Common.KEY_API_OK, true)
                     .apply();
             try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
+            try { Common.pushDataToSystemUi(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok fee=" + fee + " flow=" + flow + " http=" + code);
             return true;
         } catch (Throwable t) {

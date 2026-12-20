@@ -233,6 +233,26 @@ final class Common {
         }
     }
 
+    /** App -> SystemUI：把 App 侧同步到的最新数据（含时间戳）推给 SystemUI，避免两侧分叉。 */
+    static void pushDataToSystemUi(android.content.Context ctx) {
+        if (SYSTEMUI.equals(ctx.getPackageName())) return;
+        try {
+            android.content.SharedPreferences sp =
+                    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            org.json.JSONObject o = new org.json.JSONObject();
+            java.util.Map<String, ?> all = sp.getAll();
+            for (String k : DATA_KEYS) {
+                if (!all.containsKey(k)) continue;
+                Object v = all.get(k);
+                if (v != null) o.put(k, v);
+            }
+            android.content.Intent i = new android.content.Intent(ACTION_PUSH).setPackage(SYSTEMUI);
+            i.putExtra(EXTRA_SYNC_JSON, o.toString());
+            ctx.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** SystemUI -> App：把刚同步到的数据回传（只在 SystemUI 进程调用）。 */
     static void pushDataToApp(android.content.Context ctx) {
         if (!SYSTEMUI.equals(ctx.getPackageName())) return;

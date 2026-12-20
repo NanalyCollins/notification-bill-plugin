@@ -472,6 +472,7 @@ final class CbnApi {
             }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
             try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
+            try { Common.pushDataToSystemUi(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
             return true;
         } catch (Throwable t) {

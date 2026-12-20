@@ -447,6 +447,7 @@ final class CmccWeb {
                 }
             } catch (Throwable ignored) {}
             try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
+            try { Common.pushDataToSystemUi(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }

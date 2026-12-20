@@ -64,8 +64,20 @@ public final class SyncReceiver extends BroadcastReceiver {
             JSONObject o = new JSONObject(json);
             SharedPreferences sp = context.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
             SharedPreferences.Editor ed = sp.edit();
+            // 时间戳只增不减：SystemUI 旧值回传时不覆盖 App 刚手动刷新写入的新值
+            java.util.HashSet<String> skip = new java.util.HashSet<String>();
+            for (String pre : new String[]{"api", "cbn", "cmcc"}) {
+                String lk = pre + "_last";
+                if (!o.has(lk)) continue;
+                long nv = 0, cur = 0;
+                try { nv = Long.parseLong(String.valueOf(o.opt(lk))); } catch (Throwable ignored) {}
+                try { cur = Long.parseLong(sp.getString(lk, "0")); } catch (Throwable ignored) {}
+                if (nv < cur) skip.add(pre);
+            }
             for (String k : Common.DATA_KEYS) {
                 if (!o.has(k)) continue;
+                int us = k.indexOf('_');
+                if (us > 0 && skip.contains(k.substring(0, us))) continue;
                 Object v = o.opt(k);
                 if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
                 else if (v instanceof Number) ed.putLong(k, ((Number) v).longValue());
