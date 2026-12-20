@@ -99,19 +99,24 @@ final class A11yKeeper {
             boolean dueU = now - lastU >= (long) m1 * 60000L;
 
             if (dueO) {
-                // 其它运营商：拉 Cycle（内含联通接口 + 拉起营业厅读取 + 快照）
+                // App 进程只做无障碍保活 + 无接口登录态时拉起营业厅读屏；API 同步由 SystemUI 负责
                 sp.edit().putLong("auto_last_o", now).putLong("auto_last_u", now).apply();
-                Log.i(TAG, "periodic runCycle (m2=" + m2 + "min)");
+                Log.i(TAG, "periodic a11y cycle (m2=" + m2 + "min)");
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
-                        try { CarrierAuto.runCycle(ctx); } catch (Throwable t) { Log.w(TAG, "cycle", t); }
+                        try { CarrierAuto.runA11yCycle(ctx); } catch (Throwable t) { Log.w(TAG, "cycle", t); }
                     }
                 }, "balbar-tick-cycle").start();
             } else if (dueU) {
-                sp.edit().putLong("auto_last_u", now).apply();
-                Log.i(TAG, "periodic unicom (m1=" + m1 + "min)");
-                try { UnicomApi.syncAsync(ctx, false); } catch (Throwable t) { Log.w(TAG, "sync", t); }
+                // 兜底：SystemUI 超过 2 个周期没同步（api_last 没更新）才由 App 补一次联通接口
+                long lastApi = 0L;
+                try { lastApi = Long.parseLong(sp.getString(Common.KEY_API_LAST, "0")); } catch (Throwable ignored) {}
+                if (now - lastApi > 2L * m1 * 60000L) {
+                    sp.edit().putLong("auto_last_u", now).apply();
+                    Log.i(TAG, "periodic unicom fallback (m1=" + m1 + "min)");
+                    try { UnicomApi.syncAsync(ctx, false); } catch (Throwable t) { Log.w(TAG, "sync", t); }
+                }
             }
         } catch (Throwable t) {
             Log.w(TAG, "tick fail", t);

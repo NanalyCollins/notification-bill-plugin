@@ -63,6 +63,8 @@ final class Notify {
     }
 
     static void check(Context c) {
+        // SystemUI 进程不发提醒：通知应以插件身份由 App 进程发出，避免重复/归属异常
+        if (Common.SYSTEMUI.equals(c.getPackageName())) return;
         try {
             SharedPreferences sp = c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
             checkSlot(c, sp, 1);

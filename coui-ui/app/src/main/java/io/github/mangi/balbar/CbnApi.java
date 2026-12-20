@@ -92,7 +92,7 @@ final class CbnApi {
             if (sig.equals(sp.getString("cbn_pushed_sig", ""))) return;
             Intent i = new Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
             i.putExtra(Common.EXTRA_CBN_SESSION, sid);
-            i.putExtra(Common.EXTRA_API_INTERVAL, iv);
+            i.putExtra(Common.EXTRA_API_INTERVAL2, iv);
             ctx.sendBroadcast(i);
             sp.edit().putString("cbn_pushed_sig", sig).apply();
             Log.i(TAG, "pushed cbn session to SystemUI len=" + sid.length() + " interval=" + iv);
@@ -459,6 +459,7 @@ final class CbnApi {
                 Log.i(TAG, "pushed slots mask=" + maskCbn + " fee=" + bal + " flow=" + rem);
             }
             if (!"com.android.systemui".equals(ctx.getPackageName())) pushSessionToSystemUi(ctx);
+            try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok fee=" + bal + " flow=" + rem + " pack=" + pack);
             return true;
         } catch (Throwable t) {

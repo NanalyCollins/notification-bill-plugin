@@ -36,6 +36,8 @@ public class BalbarWidget extends AppWidgetProvider {
     }
 
     public static void updateAll(Context ctx) {
+        // SystemUI 进程不刷小组件：RemoteViews 的包名是 SystemUI，layout 是插件的 R，跨进程更新会失败
+        if (Common.SYSTEMUI.equals(ctx.getPackageName())) return;
         try { CarrierSlots.sync(ctx); } catch (Throwable ignored) {}
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);

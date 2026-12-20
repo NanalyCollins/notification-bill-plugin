@@ -7,6 +7,15 @@ final class Common {
 
     /** 模块 App -> SystemUI 的余额同步广播。 */
     static final String ACTION_PUSH = "io.github.collins.balbar.PUSH";
+    /** SystemUI -> App 的数据回传广播（只接受 SystemUI uid）。 */
+    static final String ACTION_SYNC = "io.github.collins.balbar.SYNC";
+    static final String EXTRA_SYNC_JSON = "sync_json";
+    /** SystemUI -> App 的续期请求（SystemUI 进程没有 su，Cookie/浏览器续期必须回 App 做）。 */
+    static final String ACTION_RENEW = "io.github.collins.balbar.RENEW";
+    static final String EXTRA_RENEW_KIND = "renew_kind";
+    static final String RENEW_UNICOM = "unicom";
+    static final String RENEW_CMCC = "cmcc";
+    static final String APP = "io.github.collins.balbar";
 
     static final String EXTRA_BALANCE = "balance";
     /** 按卡读到的余额（卡1 / 卡2，无障碍读屏）。 */
@@ -107,6 +116,11 @@ final class Common {
     static final String KEY_API_INTERVAL1 = "api_interval1";
     static final String KEY_API_INTERVAL2 = "api_interval2";
     static final String EXTRA_API_INTERVAL = "api_interval";
+    /** 分卡间隔：卡1（联通）与卡2（其它运营商）分开推给 SystemUI，避免共用一个 extra 互相覆盖。 */
+    static final String EXTRA_API_INTERVAL1 = "api_interval1";
+    static final String EXTRA_API_INTERVAL2 = "api_interval2";
+    /** 自动刷新开关推给 SystemUI（SystemUI 有自己的 prefs，不推就永远默认开）。 */
+    static final String EXTRA_AUTO_ON = "auto_on";
     static final int DEFAULT_API_INTERVAL = 30;
 
     /** 广电小程序接口登录态：sessionId 与手机号（短信验证登录获得）。 */
@@ -144,8 +158,78 @@ final class Common {
     /** 首页「卡一 / 卡二 选择登录态」：值为 联通 / 广电 / 移动，空=按 SIM 自动识别。两者不可相同。 */
     static final String KEY_SLOT1_LOGIN = "slot1_login";
     static final String KEY_SLOT2_LOGIN = "slot2_login";
+    /** 选卡映射推给 SystemUI（SystemUI 进程有自己的 prefs，不推就还是按物理 SIM 识别）。 */
+    static final String EXTRA_SLOT1_LOGIN = "slot1_login";
+    static final String EXTRA_SLOT2_LOGIN = "slot2_login";
+
+    /** SystemUI -> App 回传的数据键（不含 cookie/session/配置/物理运营商）。 */
+    static final String[] DATA_KEYS = {
+            "balance1", "balance2", "remain1", "remain2",
+            "api_last", "api_msg", "api_ok",
+            "used_flow", "total_flow", "flow_pct", "pkg_name", "flow_detail", "flow_pkgs",
+            "voice_remain", "sms_remain", "point", "cloud_disk", "cloud_machine", "star",
+            "cbn_last", "cbn_ok", "cbn_msg", "cbn_used", "cbn_total", "cbn_pct", "cbn_voice", "cbn_pack", "cbn_pkgs",
+            "cmcc_last", "cmcc_ok", "cmcc_remain", "cmcc_balance", "cmcc_fee", "cmcc_owe",
+            "cmcc_realfee", "cmcc_pack", "cmcc_used", "cmcc_total", "cmcc_pct", "cmcc_voice", "cmcc_pkgs",
+    };
 
     private Common() {
+    }
+
+    /** App -> SystemUI：全量配置（启动、改设置、改选卡、改间隔都调它）。 */
+    static void pushConfig(android.content.Context ctx) {
+        try {
+            android.content.SharedPreferences sp =
+                    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            android.content.Intent i = new android.content.Intent(ACTION_PUSH).setPackage(SYSTEMUI);
+            i.putExtra(EXTRA_AUTO_ON, sp.getBoolean(KEY_AUTO_ON, true));
+            i.putExtra(EXTRA_SLOT1_LOGIN, sp.getString(KEY_SLOT1_LOGIN, ""));
+            i.putExtra(EXTRA_SLOT2_LOGIN, sp.getString(KEY_SLOT2_LOGIN, ""));
+            i.putExtra(EXTRA_API_INTERVAL1, sp.getInt(KEY_API_INTERVAL1,
+                    sp.getInt(KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
+            i.putExtra(EXTRA_API_INTERVAL2, sp.getInt(KEY_API_INTERVAL2,
+                    sp.getInt(KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
+            i.putExtra(EXTRA_ENABLED, sp.getBoolean(KEY_ENABLED, true));
+            i.putExtra(EXTRA_PREFIX, sp.getString(KEY_PREFIX, DEFAULT_PREFIX));
+            i.putExtra(EXTRA_SUFFIX, sp.getString(KEY_SUFFIX, DEFAULT_SUFFIX));
+            i.putExtra(EXTRA_FLOW_PREFIX, sp.getString(KEY_FLOW_PREFIX, DEFAULT_FLOW_PREFIX));
+            i.putExtra(EXTRA_FLOW_SUFFIX, sp.getString(KEY_FLOW_SUFFIX, DEFAULT_FLOW_SUFFIX));
+            i.putExtra(EXTRA_SHOW1, sp.getBoolean(KEY_SHOW1, true));
+            i.putExtra(EXTRA_SHOW2, sp.getBoolean(KEY_SHOW2, true));
+            ctx.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** SystemUI -> App：请求续期（只在 SystemUI 进程调用；App 进程有 su 才能读浏览器/联通库）。 */
+    static void requestRenew(android.content.Context ctx, String kind) {
+        if (!SYSTEMUI.equals(ctx.getPackageName())) return;
+        try {
+            android.content.Intent i = new android.content.Intent(ACTION_RENEW).setPackage(APP);
+            i.putExtra(EXTRA_RENEW_KIND, kind);
+            ctx.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** SystemUI -> App：把刚同步到的数据回传（只在 SystemUI 进程调用）。 */
+    static void pushDataToApp(android.content.Context ctx) {
+        if (!SYSTEMUI.equals(ctx.getPackageName())) return;
+        try {
+            android.content.SharedPreferences sp =
+                    ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            org.json.JSONObject o = new org.json.JSONObject();
+            java.util.Map<String, ?> all = sp.getAll();
+            for (String k : DATA_KEYS) {
+                if (!all.containsKey(k)) continue;
+                Object v = all.get(k);
+                if (v != null) o.put(k, v);
+            }
+            android.content.Intent i = new android.content.Intent(ACTION_SYNC).setPackage(APP);
+            i.putExtra(EXTRA_SYNC_JSON, o.toString());
+            ctx.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

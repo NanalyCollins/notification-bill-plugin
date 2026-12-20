@@ -155,6 +155,38 @@ final class CarrierAuto {
         }
     }
 
+    /** 周期（App 进程）：只拉起「没有有效接口登录态」的营业厅读屏；API 同步由 SystemUI 负责。 */
+    static void runA11yCycle(Context ctx) {
+        try { CarrierSlots.sync(ctx); } catch (Throwable ignored) {}
+        Set<String> ops = detectOperators(ctx);
+        android.content.SharedPreferences sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+        String ck = sp.getString(Common.KEY_API_COOKIE, "");
+        boolean uniOk = sp.getBoolean(Common.KEY_API_ON, false)
+                && ck != null && !ck.trim().isEmpty()
+                && sp.getBoolean(Common.KEY_API_OK, false);
+        if (ops.contains("联通") && !uniOk && installed(ctx, UNICOM)) {
+            try { AutoCookie.refresh(ctx, true); } catch (Throwable t) { Log.w(TAG, "unicom cookie", t); }
+        }
+        String[] others = {CBN, CMCC, CTCC};
+        for (String p : others) {
+            String kw = CBN.equals(p) ? "广电" : CMCC.equals(p) ? "移动" : "电信";
+            if (!ops.contains(kw)) continue;
+            boolean apiOk = CBN.equals(p) ? (hasLogin(sp, p) && sp.getBoolean(Common.KEY_CBN_OK, false))
+                    : CMCC.equals(p) ? (hasLogin(sp, p) && sp.getBoolean(Common.KEY_CMCC_OK, false)) : false;
+            if (apiOk || !installed(ctx, p)) continue;
+            long before = StatsStore.raw(ctx).length();
+            String[] rot = Rot.snapshot();
+            launch(p);
+            for (int i = 0; i < 18; i++) {
+                try { Thread.sleep(500); } catch (Throwable t) {}
+                if (StatsStore.raw(ctx).length() > before) break;
+            }
+            kill(p);
+            Rot.restore(rot);
+        }
+        try { StatsStore.recordFromPrefs(ctx); } catch (Throwable ignored) {}
+    }
+
     /** 该运营商是否已有接口登录态（移动 Cookie / 广电 session），有就不必装 App 也能拉。 */
     static boolean hasLogin(android.content.SharedPreferences sp, String pkg) {
         try {

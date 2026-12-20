@@ -425,6 +425,11 @@ final class CmccWeb {
             if (json.isEmpty()) {
                 // Cookie 过期（手机上 d.sid 约 24h）：从浏览器库里重读最新 cookie 再试，
                 // 不比较“是否变了”——并发同步时另一个线程可能已经写入了新 cookie。
+                // SystemUI 进程没有 su（/system/bin/su 不可见），续期交给 App 进程做。
+                if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
+                    Log.w(TAG, "empty dec in systemui, 请求 App 进程续期");
+                    try { Common.requestRenew(ctx, Common.RENEW_CMCC); } catch (Throwable ignored) {}
+                } else {
                 Log.w(TAG, "empty dec, 尝试自动续期（从浏览器重读 cookie）");
                 java.util.List<String> waked = new java.util.ArrayList<>();
                 try {
@@ -455,6 +460,7 @@ final class CmccWeb {
                 } catch (Throwable t) { Log.w(TAG, "renew fail", t); }
                 finally {
                     for (String w : waked) { try { closeBrowser(w); } catch (Throwable ignored) {} }
+                }
                 }
             }
             if (json.isEmpty()) {
@@ -621,6 +627,7 @@ final class CmccWeb {
                             + " balance=" + feeForPush + " remain=" + flowDisp);
                 }
             } catch (Throwable ignored) {}
+            try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok flow=" + flow + " voice=" + voice);
             return true;
         } catch (Throwable t) { Log.w(TAG, "sync", t); return false; }

@@ -118,10 +118,11 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.getBooleanExtra("check_update", false)) {
             window.decorView.postDelayed({ Updater.check(this) }, 500)
         }
-        // 启动时把 广电 session / 移动 cookie 推给 SystemUI，让它们在常驻侧定时刷新
+        // 启动时把 广电 session / 移动 cookie / 全量配置 推给 SystemUI，让它们在常驻侧定时刷新
         window.decorView.postDelayed({
             try { CbnApi.pushSessionToSystemUi(this) } catch (_: Throwable) {}
             try { CmccWeb.pushCookieToSystemUi(this) } catch (_: Throwable) {}
+            try { Common.pushConfig(this) } catch (_: Throwable) {}
         }, 2000)
         setContent { CouiTheme { App() } }
     }
@@ -415,16 +416,7 @@ private fun App() {
             .putString(Common.KEY_FLOW_SUFFIX, fsuffix)
             .putBoolean(Common.KEY_ENABLED, enabled)
             .apply()
-        try {
-            val i = Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI)
-                .putExtra(Common.EXTRA_PREFIX, prefix)
-                .putExtra(Common.EXTRA_SUFFIX, suffix)
-                .putExtra(Common.EXTRA_FLOW_PREFIX, fprefix)
-                .putExtra(Common.EXTRA_FLOW_SUFFIX, fsuffix)
-                .putExtra(Common.EXTRA_ENABLED, enabled)
-            ctx.sendBroadcast(i)
-        } catch (_: Throwable) {
-        }
+        try { Common.pushConfig(ctx) } catch (_: Throwable) {}
         toast("显示样式已保存")
     }
 
@@ -437,6 +429,7 @@ private fun App() {
             .putInt(Common.KEY_API_INTERVAL1, iv1)
             .putInt(Common.KEY_API_INTERVAL2, iv2)
             .apply()
+        try { Common.pushConfig(ctx) } catch (_: Throwable) {}
         toast("刷新频率已保存：卡1 $iv1 分钟 / 卡2 $iv2 分钟")
     }
 
@@ -528,7 +521,7 @@ private fun App() {
                     onPrefix = { prefix = it }, onSuffix = { suffix = it },
                     onFprefix = { fprefix = it }, onFsuffix = { fsuffix = it },
                     onInterval1 = { interval1 = it }, onInterval2 = { interval2 = it }, onEnabled = { enabled = it },
-                    onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); ver++ },
+                    onToggleAuto = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON, v).apply(); try { Common.pushConfig(ctx) } catch (_: Throwable) {}; ver++ },
                     onToggleAutoOpen = { v -> ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit().putBoolean(Common.KEY_AUTO_ON_OPEN, v).apply(); ver++ },
                     onSaveStyle = { saveStyle() }, onSaveInterval = { saveInterval() },
                     onReadCookie = { Ui.readCookieNow(ctx); toast("正在读取联通 Cookie…") },
@@ -536,12 +529,6 @@ private fun App() {
                     onShowLicense = {
                         try { licText = ctx.assets.open("THIRD_PARTY_NOTICES.txt").bufferedReader().readText() } catch (_: Throwable) { licText = "见仓库 THIRD-PARTY-NOTICES.md" }
                         licVisible = true
-                    },
-                    onOpenA11y = {
-                        try {
-                            ctx.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: Throwable) {
-                        }
                     },
                 )
             }
@@ -604,6 +591,8 @@ private fun OverviewTab(
             login2 = value
             sp.edit().putString(Common.KEY_SLOT2_LOGIN, value).apply()
         }
+        // 选卡映射同步给 SystemUI（它有自己的 prefs，不推就仍按物理 SIM 识别）
+        try { Common.pushConfig(ctxO) } catch (_: Throwable) {}
         // 整轮刷新由 onRefresh 统一触发（CarrierAuto 会按新映射重推三家并清掉旧槽）
         onRefresh()
     }
@@ -1032,7 +1021,7 @@ private fun SettingsTab(
     onFprefix: (String) -> Unit, onFsuffix: (String) -> Unit,
     onInterval1: (String) -> Unit, onInterval2: (String) -> Unit, onEnabled: (Boolean) -> Unit, onToggleAuto: (Boolean) -> Unit, onToggleAutoOpen: (Boolean) -> Unit,
     onSaveStyle: () -> Unit, onSaveInterval: () -> Unit,
-    onReadCookie: () -> Unit, onOpenA11y: () -> Unit, onCheckUpdate: () -> Unit, onShowLicense: () -> Unit,
+    onReadCookie: () -> Unit, onCheckUpdate: () -> Unit, onShowLicense: () -> Unit,
 ) {
     val dark = CouiTheme.isDark
     val ctx = androidx.compose.ui.platform.LocalContext.current

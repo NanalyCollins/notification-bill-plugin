@@ -131,7 +131,9 @@ public class BalbarA11y extends AccessibilityService {
         if (slot < 0) {   // 本机没插这张卡：不解析，避免把数据写到错的卡上
             return;
         }
-        e.putString(slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2, carrierName(pkg));
+        // 只在 carrier 为空时写入，避免覆盖 CarrierSlots 的物理运营商识别（映射≠物理时会抖动）
+        String cKey = slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2;
+        if (sp.getString(cKey, "").isEmpty()) e.putString(cKey, carrierName(pkg));
         String bKey = slot == 0 ? Common.KEY_BALANCE1 : Common.KEY_BALANCE2;
         String rKey = slot == 0 ? Common.KEY_REMAIN1 : Common.KEY_REMAIN2;
         if (CMCC.equals(pkg)) {

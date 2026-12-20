@@ -61,7 +61,22 @@ final class UnicomApi {
                     auto = prefs(ctx).getBoolean(Common.KEY_AUTO_ON, true);
                 } catch (Throwable t) {
                 }
-                if (auto) syncAsync(ctx, false);
+                if (auto) {
+                    if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
+                        // SystemUI 侧：拉接口；Cookie 失效时请 App 进程续期（SystemUI 没有 su）
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                boolean ok = false;
+                                try { ok = sync(ctx); } catch (Throwable ignored) {}
+                                if (!ok) {
+                                    try { Common.requestRenew(ctx, Common.RENEW_UNICOM); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }, "balbar-api-tick").start();
+                    } else {
+                        syncAsync(ctx, false);
+                    }
+                }
                 sHandler.postDelayed(this, intervalMs(ctx));
             }
         }, intervalMs(ctx));
@@ -134,7 +149,7 @@ final class UnicomApi {
                 cfg.putExtra(Common.EXTRA_API_COOKIE, cookie);
                 cfg.putExtra(Common.EXTRA_API_ON, true);
                 cfg.putExtra(Common.EXTRA_API_APPID, appId);
-                cfg.putExtra(Common.EXTRA_API_INTERVAL, iv);
+                cfg.putExtra(Common.EXTRA_API_INTERVAL1, iv);
                 ctx.sendBroadcast(cfg);
                 sp.edit().putString("pushed_sig", sig).apply();
                 Log.i(TAG, "pushed api config to SystemUI interval=" + iv + "min");
@@ -243,6 +258,7 @@ final class UnicomApi {
                     .putString(K_MSG, "话费 " + fee + " ｜ 流量 " + flow)
                     .putBoolean(Common.KEY_API_OK, true)
                     .apply();
+            try { Common.pushDataToApp(ctx); } catch (Throwable ignored) {}
             Log.i(TAG, "sync ok fee=" + fee + " flow=" + flow + " http=" + code);
             return true;
         } catch (Throwable t) {

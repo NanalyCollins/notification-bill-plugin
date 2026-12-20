@@ -53,6 +53,8 @@ final class StatsStore {
     }
 
     static synchronized void add(Context c, String carrier, double remain, double fee) {
+        // SystemUI 进程不写统计：数据回传 App 后由 App 统一记录（否则写进 SystemUI 自己的 stats 文件，UI 读不到）
+        if (Common.SYSTEMUI.equals(c.getPackageName())) return;
         if (carrier == null) return;
         if (remain < 0 && fee < 0) return;
         try {

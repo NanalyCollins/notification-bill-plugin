@@ -172,11 +172,14 @@ final class Bar {
      */
     private static boolean isOurs(String s) {
         if (s == null || s.isEmpty()) return false;
+        // 上一次写出的文本完全一致：二次进入（前后缀都空时也靠它）
+        if (s.equals(sLastOut0) || s.equals(sLastOut1)) return true;
+        // vivo 原文必带「已用 / Used」：带这个字样的不当作我们的产物，避免前缀撞词误伤
+        if (s.contains("已用") || s.toLowerCase().contains("used")) return false;
         // 前缀可能被用户清空：空串的 contains("") 恒为 true，必须排除，否则原文也当产物直接放行
         if (!sFlowPrefix.isEmpty() && s.contains(sFlowPrefix)) return true;
         if (!sPrefix.isEmpty() && s.contains(sPrefix)) return true;
-        // 前后缀都空的兜底：与上一次写出的文本完全一致视为二次进入
-        return s.equals(sLastOut0) || s.equals(sLastOut1);
+        return false;
     }
 
     /** 只记住 vivo 原始文本（含「已用」字样），避免把自己的输出当成原文。 */
@@ -487,6 +490,49 @@ final class Bar {
                         try { CbnApi.sync(sApp); } catch (Throwable ignored) {}
                     }}, "balbar-cbn").start();
                 }
+            }
+            if (i.hasExtra(Common.EXTRA_AUTO_ON) && sApp != null) {
+                boolean on = i.getBooleanExtra(Common.EXTRA_AUTO_ON, true);
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean(Common.KEY_AUTO_ON, on).apply();
+                log("auto_on = " + on);
+                if (on) {
+                    UnicomApi.restart(sApp);
+                    try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                    try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                }
+            }
+            if ((i.hasExtra(Common.EXTRA_SLOT1_LOGIN) || i.hasExtra(Common.EXTRA_SLOT2_LOGIN)) && sApp != null) {
+                SharedPreferences sps = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                SharedPreferences.Editor eds = sps.edit();
+                if (i.hasExtra(Common.EXTRA_SLOT1_LOGIN)) {
+                    eds.putString(Common.KEY_SLOT1_LOGIN, str(i, Common.EXTRA_SLOT1_LOGIN));
+                }
+                if (i.hasExtra(Common.EXTRA_SLOT2_LOGIN)) {
+                    eds.putString(Common.KEY_SLOT2_LOGIN, str(i, Common.EXTRA_SLOT2_LOGIN));
+                }
+                eds.apply();
+                log("slot login = " + sps.getString(Common.KEY_SLOT1_LOGIN, "")
+                        + "/" + sps.getString(Common.KEY_SLOT2_LOGIN, ""));
+            }
+            if (i.hasExtra(Common.EXTRA_API_INTERVAL1) && sApp != null) {
+                int m = i.getIntExtra(Common.EXTRA_API_INTERVAL1, Common.DEFAULT_API_INTERVAL);
+                if (m < 1) m = 1;
+                if (m > 1440) m = 1440;
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putInt(Common.KEY_API_INTERVAL1, m).apply();
+                log("api interval1 = " + m + " min");
+                UnicomApi.restart(sApp);
+            }
+            if (i.hasExtra(Common.EXTRA_API_INTERVAL2) && sApp != null) {
+                int m = i.getIntExtra(Common.EXTRA_API_INTERVAL2, Common.DEFAULT_API_INTERVAL);
+                if (m < 1) m = 1;
+                if (m > 1440) m = 1440;
+                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putInt(Common.KEY_API_INTERVAL2, m).apply();
+                log("api interval2 = " + m + " min");
+                try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
             }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL, Common.DEFAULT_API_INTERVAL);
