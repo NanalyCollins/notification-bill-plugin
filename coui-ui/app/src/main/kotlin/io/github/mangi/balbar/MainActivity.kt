@@ -1137,7 +1137,18 @@ private fun SettingsTab(
     var cmccPhone by remember { mutableStateOf("") }
     var cmccCode by remember { mutableStateOf("") }
     var cmccCookie by remember { mutableStateOf("") }
-    Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。移动短信码接口经常返回 4050（次数上限/限流），此时请用「粘贴 Cookie」；Cookie 里需含 d.sid 与 riskToken") {
+    Group(title = "移动网页登录", footer = "wx.10086.cn 登录态。推荐「App 内登录」：不依赖系统浏览器，Chrome 加密 Cookie 也能用；短信码接口常返回 4050（限流），失败时用 App 内登录或粘贴 Cookie") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+            summary = { T("App 内 WebView 登录，登录成功自动保存 Cookie 并刷新", CouiTextKind.ItemSummary) },
+            onClick = {
+                try {
+                    ctx.startActivity(Intent(ctx, WebLoginActivity::class.java))
+                } catch (_: Throwable) {
+                }
+            },
+        ) { T("App 内登录（推荐）") }
+        RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.CloudData) },
             summary = { T("打开移动绑定登录页；登录后回来点下一个按钮读 Cookie", CouiTextKind.ItemSummary) },
@@ -1159,7 +1170,7 @@ private fun SettingsTab(
                 Thread {
                     val ok = CmccCookieFinder.read(ctx) && CmccWeb.sync(ctx)
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        android.widget.Toast.makeText(ctx, if (ok) "已从浏览器读到 Cookie 并刷新移动数据" else "读不到浏览器 Cookie（请先在浏览器里登录）", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(ctx, if (ok) "已从浏览器读到 Cookie 并刷新移动数据" else "读不到浏览器 Cookie（Chrome 加密读不到，请用「App 内登录」或粘贴 Cookie）", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }.start()
             },

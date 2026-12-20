@@ -1,0 +1,133 @@
+package io.github.collins.balbar
+
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.text.Text
+import com.itos.coui.theme.CouiTheme
+import com.itos.coui.topappbar.CouiTopAppBarDefaults
+import com.itos.coui.topappbar.TopAppBar
+
+/** App 内 WebView 登录移动网页（COUI 顶栏 + WebView；不依赖系统浏览器，Chrome 加密 cookie 也能用）。 */
+class WebLoginActivity : ComponentActivity() {
+
+    private var web: WebView? = null
+    private var saved = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            CouiTheme {
+                val dark = CouiTheme.isDark
+                val colors = CouiTheme.colorScheme
+                var canGoBack by remember { mutableStateOf(false) }
+                BackHandler(enabled = canGoBack) { web?.goBack() }
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = colors.background,
+                    topBar = {
+                        TopAppBar(
+                            title = { Text(text = "移动网页登录", kind = CouiTextKind.HomeTitle) },
+                            colors = CouiTopAppBarDefaults.colors(titleColor = colors.onSurface),
+                            actions = {
+                                Button(
+                                    text = "读取并保存",
+                                    onClick = { saveAndSync() },
+                                    dark = dark,
+                                    style = CouiButtonStyle.Primary,
+                                )
+                                Button(
+                                    text = "关闭",
+                                    onClick = { finish() },
+                                    dark = dark,
+                                    style = CouiButtonStyle.Secondary,
+                                )
+                            },
+                        )
+                    },
+                ) { inner ->
+                    Box(Modifier.fillMaxSize().padding(inner)) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    val cm = CookieManager.getInstance()
+                                    cm.setAcceptCookie(true)
+                                    cm.setAcceptThirdPartyCookies(this, true)
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.javaScriptCanOpenWindowsAutomatically = true
+                                    settings.setSupportMultipleWindows(false)
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageFinished(view: WebView, url: String) {
+                                            canGoBack = view.canGoBack()
+                                            // 登录成功后（cookie 里出现 riskToken）自动保存
+                                            try {
+                                                val ck = cm.getCookie("https://wx.10086.cn") ?: ""
+                                                if (!saved && ck.contains("d.sid=") && ck.contains("riskToken=")) {
+                                                    saveAndSync()
+                                                }
+                                            } catch (_: Throwable) {
+                                            }
+                                        }
+                                    }
+                                    loadUrl(CmccWebView.LOGIN)
+                                    web = this
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun saveAndSync() {
+        if (saved) return
+        val ck = CmccWebView.readCookie()
+        if (!ck.contains("riskToken=")) {
+            Toast.makeText(this, "还没登录成功（cookie 里没有 riskToken）", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!CmccWebView.saveCookie(this, ck)) {
+            Toast.makeText(this, "保存 Cookie 失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saved = true
+        Toast.makeText(this, "已保存 Cookie，正在刷新移动数据…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val ok = try { CmccWeb.sync(applicationContext) } catch (_: Throwable) { false }
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "移动数据已刷新" else "已保存 Cookie，但拉取失败（稍后自动重试）", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        try {
+            web?.stopLoading()
+            web?.destroy()
+        } catch (_: Throwable) {
+        }
+        super.onDestroy()
+    }
+}

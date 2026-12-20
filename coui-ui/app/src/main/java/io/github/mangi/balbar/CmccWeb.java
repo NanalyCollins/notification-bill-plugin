@@ -461,6 +461,24 @@ final class CmccWeb {
                 finally {
                     for (String w : waked) { try { closeBrowser(w); } catch (Throwable ignored) {} }
                 }
+                // 浏览器续期失败（如默认浏览器是 Chrome，cookie 加密读不到）：用 App 自己的 WebView 续期
+                if (json.isEmpty()) {
+                    try {
+                        String wvCk = CmccWebView.renewBlocking(ctx, 15000);
+                        if (wvCk != null && !wvCk.isEmpty() && CmccWebView.saveCookie(ctx, wvCk)) {
+                            String ck2 = clean(wvCk);
+                            String csrf2 = fetchCsrf(ck2);
+                            String resp2 = req("POST", API_MARGIN + "?t=" + System.currentTimeMillis(),
+                                    "{}", "application/json", ck2, csrf2, null);
+                            String json2 = dec(resp2.trim());
+                            if (!json2.isEmpty()) {
+                                Log.i(TAG, "renew ok via WebView len=" + ck2.length());
+                                json = json2; cookie = ck2; csrf = csrf2; resp = resp2;
+                                try { pushCookieToSystemUi(ctx); } catch (Throwable ignored) {}
+                            }
+                        }
+                    } catch (Throwable t) { Log.w(TAG, "webview renew fail", t); }
+                }
                 }
             }
             if (json.isEmpty()) {

@@ -45,6 +45,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WebLoginActivity"
+            android:exported="false"
+            android:label="移动网页登录"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+
         <service
             android:name=".KeepAlive"
             android:exported="false"
