@@ -78,8 +78,20 @@ final class CmccWeb {
                     boolean ok = false;
                     try { ok = sync(ctx); } catch (Throwable ignored) {}
                     long delay = intervalMs(ctx);
-                    // 失败（网络/超时）5 分钟后再试，别等一整个周期
-                    if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
+                    // 失败（网络/超时）5 分钟后再试，别等一整个周期；
+                    // 连续失败逐步退避（5→10→20→30 分钟封顶），避免 cookie 过期时每 5 分钟反复拉起 App 续期
+                    if (!ok) {
+                        int fail = 1;
+                        try {
+                            SharedPreferences spf = prefs(ctx);
+                            fail = spf.getInt("cmcc_fail_n", 0) + 1;
+                            spf.edit().putInt("cmcc_fail_n", fail).apply();
+                        } catch (Throwable ignored) {}
+                        long backoff = 5L * 60 * 1000L * (1L << Math.min(fail - 1, 3));
+                        delay = Math.min(Math.min(delay, backoff), 30L * 60 * 1000L);
+                    } else {
+                        try { prefs(ctx).edit().putInt("cmcc_fail_n", 0).apply(); } catch (Throwable ignored) {}
+                    }
                     if (sTick == self) sHandler.postDelayed(self, delay);
                 }}, "balbar-cmcc").start();
             }
@@ -364,7 +376,7 @@ final class CmccWeb {
             if (!voice.isEmpty()) ed.putString(Common.KEY_CMCC_VOICE, voice);
             if (!pack.isEmpty()) ed.putString(Common.KEY_CMCC_PACK, pack);
             if (!pkgs.isEmpty()) ed.putString(Common.KEY_CMCC_PKGS, pkgs);
-            ed.putString(Common.KEY_CMCC_BALANCE, total);
+            if (!fee.isEmpty()) ed.putString(Common.KEY_CMCC_BALANCE, fee);
             if (!fee.isEmpty()) ed.putString(Common.KEY_CMCC_FEE, fee);
             if (!owe.isEmpty()) ed.putString(Common.KEY_CMCC_OWE, owe);
             if (!realFee.isEmpty()) ed.putString(Common.KEY_CMCC_REALFEE, realFee);
@@ -427,12 +439,16 @@ final class CmccWeb {
                     try {
                         SharedPreferences.Editor ed3 = prefs(ctx).edit();
                         if ((mask & 1) != 0) {
-                            ed3.putString(Common.KEY_BALANCE1, feeForPush).putString(Common.KEY_REMAIN1, flowDisp)
-                                    .putString(Common.KEY_CARRIER1, "中国移动");
+                            ed3.putString(Common.KEY_BALANCE1, feeForPush).putString(Common.KEY_REMAIN1, flowDisp);
+                            if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
+                                ed3.putString(Common.KEY_CARRIER1, "中国移动");
+                            }
                         }
                         if ((mask & 2) != 0) {
-                            ed3.putString(Common.KEY_BALANCE2, feeForPush).putString(Common.KEY_REMAIN2, flowDisp)
-                                    .putString(Common.KEY_CARRIER2, "中国移动");
+                            ed3.putString(Common.KEY_BALANCE2, feeForPush).putString(Common.KEY_REMAIN2, flowDisp);
+                            if (sp.getString(Common.KEY_CARRIER2, "").isEmpty()) {
+                                ed3.putString(Common.KEY_CARRIER2, "中国移动");
+                            }
                         }
                         if ((stale & 1) != 0) {
                             ed3.putString(Common.KEY_BALANCE1, "").putString(Common.KEY_REMAIN1, "");

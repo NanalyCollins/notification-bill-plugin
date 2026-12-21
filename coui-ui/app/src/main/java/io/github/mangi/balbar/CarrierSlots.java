@@ -90,6 +90,10 @@ final class CarrierSlots {
             ed.apply();
             Log.i(TAG, "slots carrier1=" + new1 + " carrier2=" + new2
                     + " hasSim=" + hasSim[0] + "/" + hasSim[1]);
+            // 换卡/插拔卡后立刻把新布局同步给 SystemUI（它不会自己跑 CarrierSlots）
+            if (!Common.SYSTEMUI.equals(ctx.getPackageName())) {
+                try { Common.pushConfig(ctx); } catch (Throwable ignored) {}
+            }
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "sync fail", t);

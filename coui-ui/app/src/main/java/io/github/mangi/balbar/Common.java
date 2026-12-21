@@ -154,6 +154,11 @@ final class Common {
     static final String KEY_CMCC_REALFEE = "cmcc_realfee";
     static final String KEY_CMCC_PKGS = "cmcc_pkgs";
     static final String EXTRA_CMCC_COOKIE = "cmcc_cookie";
+    /** 物理 SIM 布局推给 SystemUI：slotsOf* 的自动识别要用，SystemUI 自己的 prefs 里没有这些键。 */
+    static final String EXTRA_HAS_SIM1 = "has_sim1";
+    static final String EXTRA_HAS_SIM2 = "has_sim2";
+    static final String EXTRA_CARRIER1 = "carrier1";
+    static final String EXTRA_CARRIER2 = "carrier2";
 
     /** 首页「卡一 / 卡二 选择登录态」：值为 联通 / 广电 / 移动，空=按 SIM 自动识别。两者不可相同。 */
     static final String KEY_SLOT1_LOGIN = "slot1_login";
@@ -196,6 +201,17 @@ final class Common {
             i.putExtra(EXTRA_FLOW_SUFFIX, sp.getString(KEY_FLOW_SUFFIX, DEFAULT_FLOW_SUFFIX));
             i.putExtra(EXTRA_SHOW1, sp.getBoolean(KEY_SHOW1, true));
             i.putExtra(EXTRA_SHOW2, sp.getBoolean(KEY_SHOW2, true));
+            // SIM 布局：SystemUI 侧的 slotsOfUnicom/Cmcc/Cbn 自动识别读的是它自己的 prefs，不推就永远是旧值
+            i.putExtra(EXTRA_HAS_SIM1, sp.getBoolean(KEY_HAS_SIM1, false));
+            i.putExtra(EXTRA_HAS_SIM2, sp.getBoolean(KEY_HAS_SIM2, false));
+            i.putExtra(EXTRA_CARRIER1, sp.getString(KEY_CARRIER1, ""));
+            i.putExtra(EXTRA_CARRIER2, sp.getString(KEY_CARRIER2, ""));
+            // 三家登录态一并带全：SystemUI 侧 prefs 丢过/首装没收到单推广播时，每次全量配置都能自愈
+            i.putExtra(EXTRA_API_COOKIE, sp.getString(KEY_API_COOKIE, ""));
+            i.putExtra(EXTRA_API_ON, sp.getBoolean(KEY_API_ON, true));
+            i.putExtra(EXTRA_API_APPID, sp.getString(KEY_API_APPID, ""));
+            i.putExtra(EXTRA_CMCC_COOKIE, sp.getString(KEY_CMCC_COOKIE, ""));
+            i.putExtra(EXTRA_CBN_SESSION, sp.getString(KEY_CBN_SESSION, ""));
             ctx.sendBroadcast(i);
         } catch (Throwable ignored) {
         }

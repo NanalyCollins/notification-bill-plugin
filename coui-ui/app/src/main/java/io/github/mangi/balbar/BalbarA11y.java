@@ -241,6 +241,17 @@ public class BalbarA11y extends AccessibilityService {
         }
         Integer fb = FALLBACK_SLOT.get(kw);
         int out = fb == null ? -1 : fb;
+        // 订阅名读不到时优先用 CarrierSlots 的缓存（要求该槽 has_sim 为真），最后才用旧机型的固定顺序
+        try {
+            SharedPreferences sp = getSharedPreferences(Common.PREFS, MODE_PRIVATE);
+            String c1 = sp.getString(Common.KEY_CARRIER1, "");
+            String c2 = sp.getString(Common.KEY_CARRIER2, "");
+            boolean h1 = sp.getBoolean(Common.KEY_HAS_SIM1, false);
+            boolean h2 = sp.getBoolean(Common.KEY_HAS_SIM2, false);
+            if (h1 && c1.contains(kw)) out = 0;
+            else if (h2 && c2.contains(kw)) out = 1;
+        } catch (Throwable ignored) {
+        }
         log("slot(" + pkg + ") fallback=" + out);
         return out;
     }

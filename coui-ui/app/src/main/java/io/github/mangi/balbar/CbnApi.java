@@ -418,12 +418,16 @@ final class CbnApi {
             if ((maskCbn & 1) != 0) {
                 ed.putString(Common.KEY_BALANCE1, bal);
                 ed.putString(Common.KEY_REMAIN1, rem);
-                ed.putString(Common.KEY_CARRIER1, "中国广电");
+                if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
+                    ed.putString(Common.KEY_CARRIER1, "中国广电");
+                }
             }
             if ((maskCbn & 2) != 0) {
                 ed.putString(Common.KEY_BALANCE2, bal);
                 ed.putString(Common.KEY_REMAIN2, rem);
-                ed.putString(Common.KEY_CARRIER2, "中国广电");
+                if (sp.getString(Common.KEY_CARRIER2, "").isEmpty()) {
+                    ed.putString(Common.KEY_CARRIER2, "中国广电");
+                }
             }
             int staleCbn = Common.staleOtherMask(ctx, maskCbn, "广电");
             if ((staleCbn & 1) != 0) ed.putString(Common.KEY_BALANCE1, "").putString(Common.KEY_REMAIN1, "");

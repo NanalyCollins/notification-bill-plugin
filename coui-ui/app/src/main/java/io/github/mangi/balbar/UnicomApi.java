@@ -416,9 +416,40 @@ final class UnicomApi {
             if ("联通".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
                     && sp.getString(Common.KEY_CARRIER2, "").contains("联通"))) mask |= 2;
             boolean known = sp.getBoolean(Common.KEY_HAS_SIM1, false) || sp.getBoolean(Common.KEY_HAS_SIM2, false);
+            if (mask == 0 && (auto1 || auto2)) {
+                // SystemUI 首装/清 prefs 时没有 CarrierSlots 的缓存，按真实订阅识别，别固定猜卡1
+                int s = slotOfUnicom(ctx);
+                if (s == 0 && auto1) mask |= 1;
+                else if (s == 1 && auto2) mask |= 2;
+            }
             if (mask == 0 && auto1 && auto2 && !known) mask = 1;
             return mask;
         } catch (Throwable t) { return 1; }
+    }
+
+    /** 按活动订阅识别联通卡槽，供 SystemUI 侧没有缓存时兜底。 */
+    private static int slotOfUnicom(Context ctx) {
+        try {
+            android.telephony.SubscriptionManager sm =
+                    (android.telephony.SubscriptionManager) ctx.getSystemService(
+                            Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+            java.util.List<android.telephony.SubscriptionInfo> list =
+                    sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (list == null || list.isEmpty()) return -1;
+            for (android.telephony.SubscriptionInfo si : list) {
+                int idx = si.getSimSlotIndex();
+                if (idx < 0 || idx > 1) continue;
+                String raw = String.valueOf(si.getCarrierName()) + " "
+                        + String.valueOf(si.getDisplayName()) + " "
+                        + String.valueOf(si.getMccString()) + String.valueOf(si.getMncString());
+                String v = raw.trim();
+                String u = v.toUpperCase();
+                if (v.contains("联通") || u.contains("UNICOM") || u.contains("46001")
+                        || u.contains("46006") || u.contains("46009") || u.contains("46010")) return idx;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
     }
 
     private static void push(Context ctx, String balance, String remain) {

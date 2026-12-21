@@ -116,7 +116,8 @@ final class AutoCookie {
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pidof " + UNICOM});
             BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String line = r.readLine();
-            p.waitFor();
+            // su 授权弹窗未处理时会永久阻塞，加超时兜底
+            try { p.waitFor(4, java.util.concurrent.TimeUnit.SECONDS); } catch (Throwable ignored) {}
             return line != null && line.trim().length() > 0;
         } catch (Throwable t) {
             return false;
@@ -135,7 +136,14 @@ final class AutoCookie {
             Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", cmd});
             String outp = readAll(p.getInputStream());
             readAll(p.getErrorStream());
-            int rc = p.waitFor();
+            int rc = -1;
+            try {
+                if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                    try { p.destroy(); } catch (Throwable ignored) {}
+                }
+                rc = p.exitValue();
+            } catch (Throwable ignored) {
+            }
             long len = out.exists() ? out.length() : -1;
             Log.i(TAG, "copy rc=" + rc + " len=" + len + " | " + outp.replace('\n', ' '));
             return out.exists() && out.length() > 0;

@@ -491,54 +491,117 @@ final class Bar {
                 String aid = str(i, Common.EXTRA_API_APPID);
                 SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
                 String oldCk = spx.getString(Common.KEY_API_COOKIE, "");
-                spx.edit()
-                        .putString(Common.KEY_API_COOKIE, ck)
-                        .putBoolean(Common.KEY_API_ON, on)
-                        .putString(Common.KEY_API_APPID, aid)
-                        .apply();
-                log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
-                // Cookie 未变化就不再触发同步（避免配置广播与 sync 互相回环导致 CPU 飙高）
-                if (!ck.equals(oldCk)) {
+                boolean oldOn = spx.getBoolean(Common.KEY_API_ON, true);
+                String oldAid = spx.getString(Common.KEY_API_APPID, "");
+                // pushConfig 每次都带全量登录态：值没变就别写 prefs、别刷日志（SystemUI 侧每次 pushConfig 都会打）
+                boolean ckChanged = !ck.equals(oldCk);
+                if (ckChanged || on != oldOn || !aid.equals(oldAid)) {
+                    spx.edit()
+                            .putString(Common.KEY_API_COOKIE, ck)
+                            .putBoolean(Common.KEY_API_ON, on)
+                            .putString(Common.KEY_API_APPID, aid)
+                            .apply();
+                    log("api config saved len=" + ck.length() + " on=" + on + " appId=" + aid);
+                }                // Cookie 未变化就不再触发同步（避免配置广播与 sync 互相回环导致 CPU 飙高）
+                if (ckChanged) {
                     UnicomApi.syncAsync(sApp, false);
-                } else {
-                    log("cookie unchanged, skip sync");
                 }
             }
             if (i.hasExtra(Common.EXTRA_CMCC_COOKIE) && sApp != null) {
                 String ck2 = str(i, Common.EXTRA_CMCC_COOKIE);
                 SharedPreferences spm = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
                 String oldCk2 = spm.getString(Common.KEY_CMCC_COOKIE, "");
-                spm.edit().putString(Common.KEY_CMCC_COOKIE, ck2).apply();
-                log("cmcc cookie saved len=" + ck2.length());
-                try { CmccWeb.restart(sApp); } catch (Throwable t) { log("cmcc restart fail: " + t); }
-                if (!ck2.isEmpty() && !ck2.equals(oldCk2)) {
-                    new Thread(new Runnable() { @Override public void run() {
-                        try { CmccWeb.sync(sApp); } catch (Throwable ignored) {}
-                    }}, "balbar-cmcc").start();
+                // 只有真的变化才写/重启/拉取：pushConfig 每次都带 cookie，相同值反复处理只会重置定时器
+                if (!ck2.equals(oldCk2)) {
+                    spm.edit().putString(Common.KEY_CMCC_COOKIE, ck2).apply();
+                    log("cmcc cookie saved len=" + ck2.length());
+                    try { CmccWeb.restart(sApp); } catch (Throwable t) { log("cmcc restart fail: " + t); }
+                    if (!ck2.isEmpty()) {
+                        new Thread(new Runnable() { @Override public void run() {
+                            try { CmccWeb.sync(sApp); } catch (Throwable ignored) {}
+                        }}, "balbar-cmcc").start();
+                    }
                 }
             }
             if (i.hasExtra(Common.EXTRA_CBN_SESSION) && sApp != null) {
                 String sid = str(i, Common.EXTRA_CBN_SESSION);
                 SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
                 String oldSid = spx.getString(Common.KEY_CBN_SESSION, "");
-                spx.edit().putString(Common.KEY_CBN_SESSION, sid).apply();
-                log("cbn session saved len=" + sid.length());
-                try { CbnApi.restart(sApp); } catch (Throwable t) { log("cbn restart fail: " + t); }
-                if (!sid.isEmpty() && !sid.equals(oldSid)) {
-                    new Thread(new Runnable() { @Override public void run() {
-                        try { CbnApi.sync(sApp); } catch (Throwable ignored) {}
-                    }}, "balbar-cbn").start();
+                if (!sid.equals(oldSid)) {
+                    spx.edit().putString(Common.KEY_CBN_SESSION, sid).apply();
+                    log("cbn session saved len=" + sid.length());
+                    try { CbnApi.restart(sApp); } catch (Throwable t) { log("cbn restart fail: " + t); }
+                    if (!sid.isEmpty()) {
+                        new Thread(new Runnable() { @Override public void run() {
+                            try { CbnApi.sync(sApp); } catch (Throwable ignored) {}
+                        }}, "balbar-cbn").start();
+                    }
                 }
             }
             if (i.hasExtra(Common.EXTRA_AUTO_ON) && sApp != null) {
                 boolean on = i.getBooleanExtra(Common.EXTRA_AUTO_ON, true);
-                sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
-                        .putBoolean(Common.KEY_AUTO_ON, on).apply();
-                log("auto_on = " + on);
-                if (on) {
-                    UnicomApi.restart(sApp);
-                    try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
-                    try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                SharedPreferences spa = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                boolean oldOn = spa.getBoolean(Common.KEY_AUTO_ON, true);
+                // 只在真正翻转时 restart：pushConfig 每次都带 auto_on=true，
+                // 以前每次都 restart 会把三家定时器重置回「完整间隔之后」，App 经常打开就永远到不了点
+                if (oldOn != on) {
+                    spa.edit().putBoolean(Common.KEY_AUTO_ON, on).apply();
+                    log("auto_on = " + on);
+                    if (on) {
+                        UnicomApi.restart(sApp);
+                        try { CbnApi.restart(sApp); } catch (Throwable ignored) {}
+                        try { CmccWeb.restart(sApp); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            if (sApp != null && (i.hasExtra(Common.EXTRA_HAS_SIM1) || i.hasExtra(Common.EXTRA_HAS_SIM2)
+                    || i.hasExtra(Common.EXTRA_CARRIER1) || i.hasExtra(Common.EXTRA_CARRIER2))) {
+                // 物理 SIM 布局（CarrierSlots 的结果）落到 SystemUI prefs，slotsOf* 的自动识别才不是老黄历
+                SharedPreferences spc = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+                SharedPreferences.Editor edc = spc.edit();
+                boolean changed = false;
+                // 用本地变量记录目标值：apply() 是异步落盘，同一次会话里 spc.getString 可能还读到旧值
+                boolean curHas1 = spc.getBoolean(Common.KEY_HAS_SIM1, false);
+                boolean curHas2 = spc.getBoolean(Common.KEY_HAS_SIM2, false);
+                String curCar1 = spc.getString(Common.KEY_CARRIER1, "");
+                String curCar2 = spc.getString(Common.KEY_CARRIER2, "");
+                if (i.hasExtra(Common.EXTRA_HAS_SIM1)) {
+                    boolean v = i.getBooleanExtra(Common.EXTRA_HAS_SIM1, false);
+                    if (v != curHas1) {
+                        edc.putBoolean(Common.KEY_HAS_SIM1, v);
+                        curHas1 = v;
+                        changed = true;
+                    }
+                }
+                if (i.hasExtra(Common.EXTRA_HAS_SIM2)) {
+                    boolean v = i.getBooleanExtra(Common.EXTRA_HAS_SIM2, false);
+                    if (v != curHas2) {
+                        edc.putBoolean(Common.KEY_HAS_SIM2, v);
+                        curHas2 = v;
+                        changed = true;
+                    }
+                }
+                // 空串不覆盖：App 侧暂未识别出来时保留 SystemUI 已有的物理运营商
+                if (i.hasExtra(Common.EXTRA_CARRIER1)) {
+                    String v = str(i, Common.EXTRA_CARRIER1);
+                    if (!v.isEmpty() && !v.equals(curCar1)) {
+                        edc.putString(Common.KEY_CARRIER1, v);
+                        curCar1 = v;
+                        changed = true;
+                    }
+                }
+                if (i.hasExtra(Common.EXTRA_CARRIER2)) {
+                    String v = str(i, Common.EXTRA_CARRIER2);
+                    if (!v.isEmpty() && !v.equals(curCar2)) {
+                        edc.putString(Common.KEY_CARRIER2, v);
+                        curCar2 = v;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    edc.apply();
+                    log("sim layout has=" + curHas1 + "/" + curHas2
+                            + " carrier=" + curCar1 + "/" + curCar2);
                 }
             }
             if ((i.hasExtra(Common.EXTRA_SLOT1_LOGIN) || i.hasExtra(Common.EXTRA_SLOT2_LOGIN)) && sApp != null) {

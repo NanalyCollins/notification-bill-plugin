@@ -70,19 +70,29 @@ final class PlanLoader {
 
     private static String read() {
         Process p = null;
+        InputStream in = null;
         try {
-            p = Runtime.getRuntime().exec(new String[]{"su", "-c", "cat " + PATH});
-            InputStream in = p.getInputStream();
+            p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "cat " + PATH});
+            in = p.getInputStream();
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int len;
             while ((len = in.read(buf)) > 0) bos.write(buf, 0, len);
-            p.waitFor();
+            // 加超时：su 卡住时不能让调用线程无限等（旧实现无参 waitFor 会永久阻塞）
+            try {
+                p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
             String s = new String(bos.toByteArray(), "UTF-8");
             return s.contains("network-policy") ? s : null;
         } catch (Throwable t) {
             return null;
         } finally {
+            if (in != null) try {
+                in.close();
+            } catch (Throwable ignored) {
+            }
             if (p != null) try {
                 p.destroy();
             } catch (Throwable ignored) {
