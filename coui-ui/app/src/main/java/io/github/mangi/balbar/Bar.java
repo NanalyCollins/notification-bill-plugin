@@ -64,6 +64,13 @@ final class Bar {
     private static volatile boolean sEnabled = true;
     private static volatile String[] sPlan = {"", ""};
     private static volatile boolean[] sShow = {true, true};
+    /**
+     * 我们自己产物里带的零宽哨兵（U+200B，不可见、不占宽度）。
+     * 二次进入判定只看它，不再靠「前缀是否出现在文本里」——前缀被用户设成
+     * 「剩余 / GB / 流量」这类原文里本来就有的词时，原文会被误判成产物而跳过改写。
+     */
+    private static final String MARK = "\u200B";
+
     /** vivo 原始下发的两行文本（含「本月已用」），刷新时用它重算。 */
     private static volatile String[] sOrig = {"", ""};
     /** 上一次改写后写回参数的两行文本（用户把前后缀清空时，靠它识别二次进入的产物）。 */
@@ -170,16 +177,18 @@ final class Bar {
      * 某张卡那一行的文字。返回 null 表示「本次不改写该卡」（只有两卡都不改写时才保持原样）；
      * 返回 "" 表示隐藏该卡。
      */
+    /**
+     * 是不是我们自己上一次写进去的产物。
+     * 判定顺序：零宽哨兵 → 与上次输出逐字相等 → vivo 原文特征（已用 / Used）。
+     * **不再用前缀子串判断**（用户把前缀设成「剩余」「GB」时会把原文误判成产物）。
+     */
     private static boolean isOurs(String s) {
         if (s == null || s.isEmpty()) return false;
-        // 上一次写出的文本完全一致：二次进入（前后缀都空时也靠它）
-        if (s.equals(sLastOut0) || s.equals(sLastOut1)) return true;
-        // vivo 原文必带「已用 / Used」：带这个字样的不当作我们的产物，避免前缀撞词误伤
-        if (s.contains("已用") || s.toLowerCase().contains("used")) return false;
-        // 前缀可能被用户清空：空串的 contains("") 恒为 true，必须排除，否则原文也当产物直接放行
-        if (!sFlowPrefix.isEmpty() && s.contains(sFlowPrefix)) return true;
-        if (!sPrefix.isEmpty() && s.contains(sPrefix)) return true;
-        return false;
+        if (s.indexOf(MARK) >= 0) return true;                       // 我们自己的产物（零宽哨兵）
+        if (s.equals(sLastOut0) || s.equals(sLastOut1)) return true; // 旧版产物 / 哨兵被裁掉的兜底
+        if (s.contains("已用") || s.toLowerCase().contains("used")) return false;  // vivo 原文
+        if (s.equals(sOrig[0]) || s.equals(sOrig[1])) return false;  // 已知原文
+        return false;   // 认不出来一律当原文处理：宁可多改写一次，也不要漏改写
     }
 
     /** 只记住 vivo 原始文本（含「已用」字样），避免把自己的输出当成原文。 */
@@ -213,7 +222,8 @@ final class Bar {
             sb.append(sPrefix).append(bal).append(sSuffix);
             any = true;
         }
-        return any ? sb.toString() : null;   // null = 没数据，不改写该卡
+        // 两端各加一个零宽哨兵：vivo 二次下发（或被裁首尾）时仍能认出是自己的产物
+        return any ? MARK + sb + MARK : null;   // null = 没数据，不改写该卡
     }
 
     /** 显式清空是有意义的：只有从未设置过该槽时才沿用旧共享值。 */
