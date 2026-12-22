@@ -5,8 +5,6 @@ import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.util.Log;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -90,13 +88,14 @@ final class CarrierAuto {
 
         // 联通：先用现有 Cookie 拉接口（不跳转 App）；只有当 Cookie 失效(拉不到数据)且装了联通 App 时才跳转重取 Cookie，成功即关
         if (hasUnicom) {
-            boolean ok = false;
+            int st = 0;
             try {
-                ok = UnicomApi.sync(ctx);
+                st = UnicomApi.syncStatus(ctx);
             } catch (Throwable t) {
                 Log.w(TAG, "unicom sync", t);
             }
-            if (!ok && installed(ctx, UNICOM)) {
+            boolean ok = st != 0;   // -1=已有 sync 在飞被跳过，不当失败去续期
+            if (st == 0 && installed(ctx, UNICOM)) {
                 Log.i(TAG, "unicom cookie invalid -> jump app to renew");
                 try {
                     AutoCookie.refresh(ctx, true);   // 拉起联通→读→自动关闭
@@ -119,13 +118,13 @@ final class CarrierAuto {
             if (!installed(ctx, p) && !hasLogin(msp, p)) continue;
             if (CMCC.equals(p)) {
                 try {
-                    if (CmccWeb.sync(ctx)) { Log.i(TAG, "cmcc via web api (no app launch)"); continue; }
+                    if (CmccWeb.syncStatus(ctx) != 0) { Log.i(TAG, "cmcc via web api (no app launch)"); continue; }
                 } catch (Throwable t) { Log.w(TAG, "cmcc web", t); }
             }
             if (CBN.equals(p)) {
                 // 广电优先走小程序接口（已登录 session 时无需拉起 App）
                 try {
-                    if (CbnApi.sync(ctx)) { Log.i(TAG, "cbn via api (no app launch)"); continue; }
+                    if (CbnApi.syncStatus(ctx) != 0) { Log.i(TAG, "cbn via api (no app launch)"); continue; }
                 } catch (Throwable t) { Log.w(TAG, "cbn api", t); }
             }
             if (!installed(ctx, p)) {   // 没装 App 且接口也没拉到（上面 sync 失败）就跳过
@@ -206,18 +205,12 @@ final class CarrierAuto {
     /** 自动识别当前 SIM 的运营商（联通/广电/移动/电信）。优先 getprop，兜底 SubscriptionManager。 */
     static Set<String> detectOperators(Context ctx) {
         Set<String> ops = new LinkedHashSet<String>();
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "getprop gsm.sim.operator.alpha; getprop gsm.sim.operator.alpha.1;"
-                    + " getprop gsm.sim.operator.numeric; getprop gsm.sim.operator.numeric.1;"
-                    + " getprop gsm.operator.alpha; getprop gsm.operator.numeric"});
-            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line;
-            while ((line = r.readLine()) != null) {
-                for (String part : line.split("[,]")) classify(part, ops);
-            }
-            p.waitFor();
-        } catch (Throwable t) {
+        Su.Result r = Su.exec(
+                "getprop gsm.sim.operator.alpha; getprop gsm.sim.operator.alpha.1;"
+                + " getprop gsm.sim.operator.numeric; getprop gsm.sim.operator.numeric.1;"
+                + " getprop gsm.operator.alpha; getprop gsm.operator.numeric", 5000);
+        for (String line : r.stdout.split("\\n")) {
+            for (String part : line.split("[,]")) classify(part, ops);
         }
         if (ops.isEmpty()) {
             try {
@@ -260,43 +253,18 @@ final class CarrierAuto {
     }
 
     static boolean running(String pkg) {
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "pidof " + pkg});
-            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line = r.readLine();
-            p.waitFor();
-            return line != null && line.trim().length() > 0;
-        } catch (Throwable t) {
-            return false;
-        }
+        return !Su.exec("pidof " + pkg, 3000).firstLine().isEmpty();
     }
 
     static void launch(String pkg) {
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
-                    "monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"});
-            try {
-                p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (Throwable t) {
-                try { p.destroy(); } catch (Throwable t2) {}
-            }
-            markSelf(pkg);
-            Log.i(TAG, "launch " + pkg + " (self)");
-        } catch (Throwable t) {
-        }
+        Su.exec("monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 6000);
+        markSelf(pkg);
+        Log.i(TAG, "launch " + pkg + " (self)");
     }
 
     static void kill(String pkg) {
         clearSelf(pkg);
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "am force-stop " + pkg});
-            try {
-                p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (Throwable t) {
-                try { p.destroy(); } catch (Throwable t2) {}
-            }
-            Log.i(TAG, "force-stop " + pkg);
-        } catch (Throwable t) {
-        }
+        Su.exec("am force-stop " + pkg, 5000);
+        Log.i(TAG, "force-stop " + pkg);
     }
 }
