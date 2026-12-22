@@ -104,19 +104,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             try { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 9) } catch (_: Throwable) {}
         }
-        if (intent != null && intent.getBooleanExtra("test_alert", false)) {
-            Ui.testAlert(this)
-        }
+        // 不接受外部 intent extras 触发特权动作（test_alert/read_cookie/check_update 钩子已删：
+        // MainActivity 是导出入口，任意 App 都能带 extra 拉起；对应功能走设置页 UI）
         Ui.startForeground(this)
         val openAuto = getSharedPreferences(Common.PREFS, MODE_PRIVATE).getBoolean(Common.KEY_AUTO_ON_OPEN, true)
-        if (openAuto && (intent == null || !intent.getBooleanExtra("read_cookie", false))) {
+        if (openAuto) {
             window.decorView.postDelayed({ try { Ui.refreshAll(this) } catch (_: Throwable) {} }, 1200)
-        }
-        if (intent != null && intent.getBooleanExtra("read_cookie", false)) {
-            window.decorView.postDelayed({ Ui.readCookieNow(this) }, 500)
-        }
-        if (intent != null && intent.getBooleanExtra("check_update", false)) {
-            window.decorView.postDelayed({ Updater.check(this) }, 500)
         }
         // 启动时把 广电 session / 移动 cookie / 全量配置 推给 SystemUI，让它们在常驻侧定时刷新
         window.decorView.postDelayed({
@@ -1034,6 +1027,7 @@ private fun SettingsTab(
         } catch (_: Throwable) {
         }
     }
+    var showClearLogin by remember { mutableStateOf(false) }
     Group(title = "显示样式", footer = "每行格式：流量前缀+剩余+流量后缀 ｜ 话费前缀+余额+话费后缀") {
         InputItem("流量前缀", fprefix, onFprefix, dark, CouiIcons.Filled.CloudData)
         RowDivider()
@@ -1092,7 +1086,48 @@ private fun SettingsTab(
                 try { android.widget.Toast.makeText(ctx, "已重启 SystemUI", android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
             },
         ) { T("重启 SystemUI") }
+        RowDivider()
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldKey) },
+            summary = { T("清除三家 Cookie/session（含 SystemUI 侧副本），需重新登录", CouiTextKind.ItemSummary) },
+            onClick = { showClearLogin = true },
+        ) { T("清除登录态") }
     }
+
+    Dialog(
+        visible = showClearLogin,
+        onDismissRequest = { showClearLogin = false },
+        title = "清除登录态？",
+        message = "将清除联通 Cookie、广电 session、移动 Cookie（含已推给 SystemUI 的副本），话费/流量需重新登录后才能刷新。已记录的历史数据不受影响。",
+        confirmAction = CouiDialogAction("清除", onClick = {
+            showClearLogin = false
+            try {
+                ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(Common.KEY_API_COOKIE)
+                    .remove(Common.KEY_API_APPID)
+                    .putBoolean(Common.KEY_API_OK, false)
+                    .putBoolean(Common.KEY_API_ON, false)   // 防 AutoCookie 自动把联通 Cookie 读回来
+                    .remove(Common.KEY_CBN_SESSION)
+                    .remove(Common.KEY_CBN_PHONE)
+                    .putBoolean(Common.KEY_CBN_OK, false)
+                    .remove(Common.KEY_CMCC_COOKIE)
+                    .putBoolean(Common.KEY_CMCC_OK, false)
+                    .remove("cmcc_pushed")
+                    .apply()
+                // 移动 WebView 登录的 Cookie 仓也清掉，避免下次打开自动恢复登录态
+                try {
+                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                    android.webkit.CookieManager.getInstance().flush()
+                } catch (_: Throwable) {}
+                // 空登录态推给 SystemUI，清掉它那边的副本
+                try { Common.pushConfig(ctx) } catch (_: Throwable) {}
+                android.widget.Toast.makeText(ctx, "登录态已清除，请重新登录", android.widget.Toast.LENGTH_LONG).show()
+            } catch (_: Throwable) {}
+        }),
+        dismissAction = CouiDialogAction("取消", onClick = { showClearLogin = false }),
+        material = null,
+        backdrop = null,
+    )
 
 
     var cbnPhone by remember { mutableStateOf("") }
@@ -1151,6 +1186,24 @@ private fun SettingsTab(
     RowDivider()
 
     Group(title = "保活", footer = "若系统杀后台导致定时刷新停止，请在系统设置里允许自启动、关闭电池优化") {
+        Item(
+            icon = { VIcon(CouiIcons.Filled.ShieldCheck) },
+            summary = { T("读屏读运营商 App 余额/流量；在此开启后保活才会自动恢复，在系统设置手动关闭则不再自动打开", CouiTextKind.ItemSummary) },
+            onClick = {
+                // 明确的用户开启意图：置 a11y_wanted，A11yKeeper 才允许 root 写回保活
+                try {
+                    ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE).edit()
+                        .putBoolean("a11y_wanted", true).apply()
+                } catch (_: Throwable) {}
+                try {
+                    ctx.startActivity(
+                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Throwable) {}
+            },
+        ) { T("无障碍服务") }
+        RowDivider()
         Item(
             icon = { VIcon(CouiIcons.Filled.Radar) },
             summary = { T("打开应用详情：自启动 / 电池优化 / 后台高耗电", CouiTextKind.ItemSummary) },

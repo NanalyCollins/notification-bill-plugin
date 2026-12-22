@@ -107,7 +107,9 @@ final class CbnApi {
             }
         };
         sTick = tick;
-        sHandler.postDelayed(tick, intervalMs(ctx));
+        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，广电 4 秒）。
+        // 后续仍走 tick 内的 interval/退避排程，不受影响。
+        sHandler.postDelayed(tick, 4000L);
     }
 
     static void restart(final Context ctx) {
@@ -209,6 +211,52 @@ final class CbnApi {
         return s.substring(i, j).trim();
     }
 
+    /**
+     * 在目标对象范围内取值：先 JSONObject 递归找同时含 anchorKeys 的对象，
+     * 只从那个对象里读 key，避免 jsonStr 抓到全文第一个同名键（嵌套里同名键串值）。
+     * JSON 解析失败或找不到锚点对象时退回 jsonStr 全文匹配（保持旧行为兜底）。
+     */
+    private static org.json.JSONObject scopedObj(String s, String... anchorKeys) {
+        try {
+            return findObj(new org.json.JSONObject(s), anchorKeys);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static org.json.JSONObject findObj(Object node, String... anchorKeys) {
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject o = (org.json.JSONObject) node;
+            boolean all = true;
+            for (String k : anchorKeys) if (!o.has(k) || o.isNull(k)) { all = false; break; }
+            if (all) return o;
+            Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                org.json.JSONObject hit = findObj(o.opt(keys.next()), anchorKeys);
+                if (hit != null) return hit;
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject hit = findObj(a.opt(i), anchorKeys);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static String objStr(org.json.JSONObject o, String key) {
+        if (o == null || !o.has(key) || o.isNull(key)) return null;
+        String v = o.optString(key, "");
+        return v.isEmpty() ? null : v;
+    }
+
+    private static String scopedStr(String s, String key, String... anchorKeys) {
+        org.json.JSONObject o = scopedObj(s, anchorKeys);
+        if (o != null) return objStr(o, key);
+        return jsonStr(s, key);
+    }
+
     private static String post(String path, Map<String, Object> params, String session) throws Exception {
         Map<String, Object> p = new TreeMap<String, Object>(params);
         p.put("timestamp", String.valueOf(System.currentTimeMillis()));
@@ -305,7 +353,7 @@ final class CbnApi {
             p.put("channelId", CHANNEL);
             p.put("type", "1");
             String r = post("/login/getVerifyCode", p, null);
-            Log.i(TAG, "sendCode " + r);
+            Log.i(TAG, "sendCode status=" + jsonStr(r, "status") + " len=" + r.length());
             return r.contains("\"status\":\"000000\"");
         } catch (Throwable t) {
             Log.w(TAG, "sendCode fail", t);
@@ -322,8 +370,9 @@ final class CbnApi {
             p.put("loginType", "1");
             p.put("channelType", "1");
             String r = post("/login/gwLogin", p, null);
-            String sid = jsonStr(r, "sessionId");
-            Log.i(TAG, "login status=" + jsonStr(r, "status") + " sid=" + sid);
+            String sid = scopedStr(r, "sessionId", "sessionId");
+            Log.i(TAG, "login status=" + jsonStr(r, "status")
+                    + " sidLen=" + (sid == null ? 0 : sid.length()));
             if (sid == null || sid.isEmpty()) return false;
             prefs(ctx).edit().putString(Common.KEY_CBN_SESSION, sid).putString(Common.KEY_CBN_PHONE, phone).apply();
             pushSessionToSystemUi(ctx);
@@ -460,19 +509,23 @@ final class CbnApi {
             p.put("channelId", CHANNEL);
             p.put("sessionId", sid);
             String r = post("/busi/qryUserInfo", p, sid);
-            String bal = jsonStr(r, "finBalance");
-            String flow = jsonStr(r, "flow");
-            String pack = jsonStr(r, "packName");
+            // 只在含 finBalance 的目标对象里取值，别抓全文第一个同名键（flow/voice 等嵌套同名会串）
+            org.json.JSONObject qo = scopedObj(r, "finBalance", "flow");
+            if (qo == null) qo = scopedObj(r, "finBalance");
+            String bal = qo != null ? objStr(qo, "finBalance") : jsonStr(r, "finBalance");
+            String flow = qo != null ? objStr(qo, "flow") : jsonStr(r, "flow");
+            String pack = qo != null ? objStr(qo, "packName") : jsonStr(r, "packName");
             if (bal == null || flow == null) {
                 sp.edit().putBoolean(Common.KEY_CBN_OK, false).apply();
-                Log.w(TAG, "qry no data: " + (r == null ? "" : r.substring(0, Math.min(200, r.length()))));
+                Log.w(TAG, "qry no data bal=" + (bal != null) + " flow=" + (flow != null)
+                        + " len=" + (r == null ? 0 : r.length()));
                 return false;
             }
             double gb = Double.parseDouble(flow) / 1048576.0;   // KB -> GB
             String rem = String.format(java.util.Locale.US, "%.2fGB", gb);
-            String all = jsonStr(r, "flowAll");
-            String used = jsonStr(r, "flowUserd");
-            String voice = jsonStr(r, "voice");
+            String all = qo != null ? objStr(qo, "flowAll") : jsonStr(r, "flowAll");
+            String used = qo != null ? objStr(qo, "flowUserd") : jsonStr(r, "flowUserd");
+            String voice = qo != null ? objStr(qo, "voice") : jsonStr(r, "voice");
             String usedTxt = "", totalTxt = "", pctTxt = "";
             try {
                 if (all != null && used != null) {

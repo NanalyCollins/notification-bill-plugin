@@ -4,12 +4,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.util.concurrent.TimeUnit;
 
 /**
- * 用 root 定期把本应用的无障碍服务写回 enabled_accessibility_services，保持持久启用；
+ * 用 root 定期把本应用的无障碍服务写回 enabled_accessibility_services，保持持久启用
+ * （仅当 a11y_wanted 为 true；用户在系统设置手动关闭后不再写回，见 ensure）；
  * 同时用它这个「已验证能按时触发」的 60s 定时器，统一驱动周期刷新：
  *  - 卡1（联通）按 api_interval1 拉接口；
  *  - 其它运营商按 api_interval2 走 CarrierAuto.runCycle（拉起→无障碍读→关闭）。
@@ -18,7 +20,12 @@ import java.util.concurrent.TimeUnit;
 final class A11yKeeper {
 
     private static final String TAG = "BalBarA11yKeep";
-    private static final String COMP = "io.github.collins.balbar/io.github.collins.balbar.BalbarA11y";
+    static final String COMP = "io.github.collins.balbar/io.github.collins.balbar.BalbarA11y";
+    /** 用户是否希望无障碍开启：服务成功连接 / 用户在 App 内点开启入口时置 true；
+     *  检测到用户在系统设置手动关闭（曾在 enabled 列表、后来消失）时置 false，不再写回。 */
+    static final String KEY_A11Y_WANTED = "a11y_wanted";
+    /** 上一轮观察时服务是否在 enabled 列表里，用于识别「手动关闭」这一转移。 */
+    static final String KEY_A11Y_LAST_PRESENT = "a11y_last_present";
     private static Handler sHandler;
     private static boolean sStarted;
     /** ensure() 要起 su 并等最多 6s，不能在主线程调，否则每 60s 卡一次主线程。 */
@@ -35,8 +42,43 @@ final class A11yKeeper {
     private A11yKeeper() {
     }
 
+    /** 当前服务是否在系统 enabled_accessibility_services 列表里（读 Settings 无需 root）。 */
+    static boolean isListed(Context c) {
+        try {
+            String s = Settings.Secure.getString(c.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return s != null && s.contains(COMP);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     static void ensure(Context c) {
         try {
+            SharedPreferences sp = c.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
+            boolean present = isListed(c);
+            if (!sp.contains(KEY_A11Y_WANTED)) {
+                // 升级迁移：以现状为准——已在列表里视为用户此前已开启，继续保活；
+                // 不在列表里视为未开启/已关闭，不擅自打开
+                sp.edit().putBoolean(KEY_A11Y_WANTED, present)
+                        .putBoolean(KEY_A11Y_LAST_PRESENT, present).apply();
+                if (!present) {
+                    Log.i(TAG, "a11y not wanted (migration), skip ensure");
+                    return;
+                }
+            } else if (!sp.getBoolean(KEY_A11Y_WANTED, false)) {
+                sp.edit().putBoolean(KEY_A11Y_LAST_PRESENT, present).apply();
+                return;   // 尊重用户关闭，不写回
+            } else if (sp.getBoolean(KEY_A11Y_LAST_PRESENT, false) && !present) {
+                // 上一轮还在列表、现在没了：判定为用户手动关闭（ROM 清理同理，宁可尊重关闭）
+                sp.edit().putBoolean(KEY_A11Y_WANTED, false)
+                        .putBoolean(KEY_A11Y_LAST_PRESENT, false).apply();
+                Log.i(TAG, "a11y removed from enabled list, respect user disable");
+                return;
+            }
+            // wanted 且（仍在列表，或从未观察到在列表但用户刚在 App 内点了开启）：写回保活。
+            // 服务被 ROM 杀掉但仍在列表时，靠下面校准 accessibility_enabled + 系统重新绑定自愈。
+            sp.edit().putBoolean(KEY_A11Y_LAST_PRESENT, true).apply();
             String script =
                     "C=$(settings get secure enabled_accessibility_services);"
                             + "E=$(settings get secure accessibility_enabled);"

@@ -193,7 +193,7 @@ final class Bar {
         if (carrier.isEmpty()) {
             try {
                 SharedPreferences sp = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                carrier = sp.getString(slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2, "");
+                carrier = Common.prefString(sp, slot == 0 ? Common.KEY_CARRIER1 : Common.KEY_CARRIER2, "");
             } catch (Throwable ignored) {}
         }
         String remain = remainOf(slot, original);
@@ -369,25 +369,25 @@ final class Bar {
     private static void load() {
         try {
             SharedPreferences sp = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-            sBalance = sp.getString(Common.KEY_BALANCE, "");
-            sBalance1 = sp.getString(Common.KEY_BALANCE1, "");
-            sBalance2 = sp.getString(Common.KEY_BALANCE2, "");
-            sRemain = sp.getString(Common.KEY_REMAIN, "");
-            sRemain1 = sp.getString(Common.KEY_REMAIN1, "");
-            sRemain2 = sp.getString(Common.KEY_REMAIN2, "");
-            sB1Set = sp.getBoolean(Common.KEY_BALANCE1_SET, false) || sp.contains(Common.KEY_BALANCE1);
-            sB2Set = sp.getBoolean(Common.KEY_BALANCE2_SET, false) || sp.contains(Common.KEY_BALANCE2);
-            sR1Set = sp.getBoolean(Common.KEY_REMAIN1_SET, false) || sp.contains(Common.KEY_REMAIN1);
-            sR2Set = sp.getBoolean(Common.KEY_REMAIN2_SET, false) || sp.contains(Common.KEY_REMAIN2);
-            sPrefix = sp.getString(Common.KEY_PREFIX, Common.DEFAULT_PREFIX);
-            sSuffix = sp.getString(Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX);
-            sFlowPrefix = sp.getString(Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX);
-            sFlowSuffix = sp.getString(Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX);
-            sEnabled = sp.getBoolean(Common.KEY_ENABLED, true);
-            sPlan = new String[]{sp.getString(Common.KEY_PLAN1, ""),
-                    sp.getString(Common.KEY_PLAN2, "")};
-            sShow = new boolean[]{sp.getBoolean(Common.KEY_SHOW1, true),
-                    sp.getBoolean(Common.KEY_SHOW2, true)};
+            sBalance = Common.prefString(sp, Common.KEY_BALANCE, "");
+            sBalance1 = Common.prefString(sp, Common.KEY_BALANCE1, "");
+            sBalance2 = Common.prefString(sp, Common.KEY_BALANCE2, "");
+            sRemain = Common.prefString(sp, Common.KEY_REMAIN, "");
+            sRemain1 = Common.prefString(sp, Common.KEY_REMAIN1, "");
+            sRemain2 = Common.prefString(sp, Common.KEY_REMAIN2, "");
+            sB1Set = Common.prefBoolean(sp, Common.KEY_BALANCE1_SET, false) || sp.contains(Common.KEY_BALANCE1);
+            sB2Set = Common.prefBoolean(sp, Common.KEY_BALANCE2_SET, false) || sp.contains(Common.KEY_BALANCE2);
+            sR1Set = Common.prefBoolean(sp, Common.KEY_REMAIN1_SET, false) || sp.contains(Common.KEY_REMAIN1);
+            sR2Set = Common.prefBoolean(sp, Common.KEY_REMAIN2_SET, false) || sp.contains(Common.KEY_REMAIN2);
+            sPrefix = Common.prefString(sp, Common.KEY_PREFIX, Common.DEFAULT_PREFIX);
+            sSuffix = Common.prefString(sp, Common.KEY_SUFFIX, Common.DEFAULT_SUFFIX);
+            sFlowPrefix = Common.prefString(sp, Common.KEY_FLOW_PREFIX, Common.DEFAULT_FLOW_PREFIX);
+            sFlowSuffix = Common.prefString(sp, Common.KEY_FLOW_SUFFIX, Common.DEFAULT_FLOW_SUFFIX);
+            sEnabled = Common.prefBoolean(sp, Common.KEY_ENABLED, true);
+            sPlan = new String[]{Common.prefString(sp, Common.KEY_PLAN1, ""),
+                    Common.prefString(sp, Common.KEY_PLAN2, "")};
+            sShow = new boolean[]{Common.prefBoolean(sp, Common.KEY_SHOW1, true),
+                    Common.prefBoolean(sp, Common.KEY_SHOW2, true)};
             log("state loaded: balance=" + sBalance + " plan=" + sPlan[0] + "/" + sPlan[1]
                     + " show=" + sShow[0] + "/" + sShow[1] + " enabled=" + sEnabled);
         } catch (Throwable t) {
@@ -532,9 +532,9 @@ final class Bar {
                 boolean on = i.getBooleanExtra(Common.EXTRA_API_ON, true);
                 String aid = str(i, Common.EXTRA_API_APPID);
                 SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                String oldCk = spx.getString(Common.KEY_API_COOKIE, "");
-                boolean oldOn = spx.getBoolean(Common.KEY_API_ON, true);
-                String oldAid = spx.getString(Common.KEY_API_APPID, "");
+                String oldCk = Common.prefString(spx, Common.KEY_API_COOKIE, "");
+                boolean oldOn = Common.prefBoolean(spx, Common.KEY_API_ON, true);
+                String oldAid = Common.prefString(spx, Common.KEY_API_APPID, "");
                 // pushConfig 每次都带全量登录态：值没变就别写 prefs、别刷日志（SystemUI 侧每次 pushConfig 都会打）
                 boolean ckChanged = !ck.equals(oldCk);
                 if (ckChanged || on != oldOn || !aid.equals(oldAid)) {
@@ -552,7 +552,7 @@ final class Bar {
             if (i.hasExtra(Common.EXTRA_CMCC_COOKIE) && sApp != null) {
                 String ck2 = str(i, Common.EXTRA_CMCC_COOKIE);
                 SharedPreferences spm = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                String oldCk2 = spm.getString(Common.KEY_CMCC_COOKIE, "");
+                String oldCk2 = Common.prefString(spm, Common.KEY_CMCC_COOKIE, "");
                 // 只有真的变化才写/重启/拉取：pushConfig 每次都带 cookie，相同值反复处理只会重置定时器
                 if (!ck2.equals(oldCk2)) {
                     spm.edit().putString(Common.KEY_CMCC_COOKIE, ck2).apply();
@@ -568,7 +568,7 @@ final class Bar {
             if (i.hasExtra(Common.EXTRA_CBN_SESSION) && sApp != null) {
                 String sid = str(i, Common.EXTRA_CBN_SESSION);
                 SharedPreferences spx = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                String oldSid = spx.getString(Common.KEY_CBN_SESSION, "");
+                String oldSid = Common.prefString(spx, Common.KEY_CBN_SESSION, "");
                 if (!sid.equals(oldSid)) {
                     spx.edit().putString(Common.KEY_CBN_SESSION, sid).apply();
                     log("cbn session saved len=" + sid.length());
@@ -583,7 +583,7 @@ final class Bar {
             if (i.hasExtra(Common.EXTRA_AUTO_ON) && sApp != null) {
                 boolean on = i.getBooleanExtra(Common.EXTRA_AUTO_ON, true);
                 SharedPreferences spa = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                boolean oldOn = spa.getBoolean(Common.KEY_AUTO_ON, true);
+                boolean oldOn = Common.prefBoolean(spa, Common.KEY_AUTO_ON, true);
                 // 只在真正翻转时 restart：pushConfig 每次都带 auto_on=true，
                 // 以前每次都 restart 会把三家定时器重置回「完整间隔之后」，App 经常打开就永远到不了点
                 if (oldOn != on) {
@@ -603,10 +603,10 @@ final class Bar {
                 SharedPreferences.Editor edc = spc.edit();
                 boolean changed = false;
                 // 用本地变量记录目标值：apply() 是异步落盘，同一次会话里 spc.getString 可能还读到旧值
-                boolean curHas1 = spc.getBoolean(Common.KEY_HAS_SIM1, false);
-                boolean curHas2 = spc.getBoolean(Common.KEY_HAS_SIM2, false);
-                String curCar1 = spc.getString(Common.KEY_CARRIER1, "");
-                String curCar2 = spc.getString(Common.KEY_CARRIER2, "");
+                boolean curHas1 = Common.prefBoolean(spc, Common.KEY_HAS_SIM1, false);
+                boolean curHas2 = Common.prefBoolean(spc, Common.KEY_HAS_SIM2, false);
+                String curCar1 = Common.prefString(spc, Common.KEY_CARRIER1, "");
+                String curCar2 = Common.prefString(spc, Common.KEY_CARRIER2, "");
                 if (i.hasExtra(Common.EXTRA_HAS_SIM1)) {
                     boolean v = i.getBooleanExtra(Common.EXTRA_HAS_SIM1, false);
                     if (v != curHas1) {
@@ -656,15 +656,15 @@ final class Bar {
                     eds.putString(Common.KEY_SLOT2_LOGIN, str(i, Common.EXTRA_SLOT2_LOGIN));
                 }
                 eds.apply();
-                log("slot login = " + sps.getString(Common.KEY_SLOT1_LOGIN, "")
-                        + "/" + sps.getString(Common.KEY_SLOT2_LOGIN, ""));
+                log("slot login = " + Common.prefString(sps, Common.KEY_SLOT1_LOGIN, "")
+                        + "/" + Common.prefString(sps, Common.KEY_SLOT2_LOGIN, ""));
             }
             if (i.hasExtra(Common.EXTRA_API_INTERVAL1) && sApp != null) {
                 int m = i.getIntExtra(Common.EXTRA_API_INTERVAL1, Common.DEFAULT_API_INTERVAL);
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
                 SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                int old = spi.getInt(Common.KEY_API_INTERVAL1, -1);
+                int old = Common.prefInt(spi, Common.KEY_API_INTERVAL1, -1);
                 if (old != m) {
                     spi.edit().putInt(Common.KEY_API_INTERVAL1, m).apply();
                     log("api interval1 = " + m + " min");
@@ -676,7 +676,7 @@ final class Bar {
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
                 SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                int old = spi.getInt(Common.KEY_API_INTERVAL2, -1);
+                int old = Common.prefInt(spi, Common.KEY_API_INTERVAL2, -1);
                 if (old != m) {
                     spi.edit().putInt(Common.KEY_API_INTERVAL2, m).apply();
                     log("api interval2 = " + m + " min");
@@ -689,7 +689,7 @@ final class Bar {
                 if (m < 1) m = 1;
                 if (m > 1440) m = 1440;
                 SharedPreferences spi = sApp.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE);
-                int old = spi.getInt(Common.KEY_API_INTERVAL, -1);
+                int old = Common.prefInt(spi, Common.KEY_API_INTERVAL, -1);
                 if (old != m) {
                     spi.edit().putInt(Common.KEY_API_INTERVAL, m).apply();
                     log("api interval = " + m + " min");
@@ -723,7 +723,7 @@ final class Bar {
                 if (!o.has(lk)) continue;
                 long nv = 0, cur = 0;
                 try { nv = Long.parseLong(String.valueOf(o.opt(lk))); } catch (Throwable ignored) {}
-                try { cur = Long.parseLong(sp.getString(lk, "0")); } catch (Throwable ignored) {}
+                cur = Common.prefLong(sp, lk, 0);
                 if (nv < cur) skip.add(pre);
             }
             for (String k : Common.DATA_KEYS) {
@@ -731,15 +731,17 @@ final class Bar {
                 int us = k.indexOf('_');
                 if (us > 0 && skip.contains(k.substring(0, us))) continue;
                 Object v = o.opt(k);
-                if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
-                else if (v instanceof Number) ed.putLong(k, ((Number) v).longValue());
-                else ed.putString(k, String.valueOf(v));
+                // 按 DATA_KEYS 规范类型落盘（*_ok=Boolean，其余=String）：
+                // Number 转字符串不截断小数，JSONObject.NULL / "null" 清除该键，
+                // 不再 putLong / 写 "null" 造成类型漂移后被 catch-ignored 吞掉。
+                Object norm = Common.putDataValue(ed, k, v);
                 // balance1/2、remain1/2 在内存里有对应字段，apply() 紧接着的 save()
                 // 会用内存值全量写回这组键；只写 prefs 不更新内存，刚合并的新值
                 // 立刻被旧值盖掉、refreshFlow 用的也是旧值。所以合并时同步内存字段
                 // 与「已显式设置」标志，让 save() 写回的正是合并后的值。
-                if (v instanceof String) {
-                    String sv = (String) v;
+                // norm 为 null 表示对端明确无值（NULL/"null"），内存同步清空。
+                if (norm instanceof String || norm == null) {
+                    String sv = norm == null ? "" : (String) norm;
                     if (Common.KEY_BALANCE1.equals(k)) {
                         sBalance1 = sv;
                         sB1Set = true;
