@@ -377,11 +377,13 @@ private fun App() {
     // 概览/统计自动跟随：每 4s 重读 prefs（后台同步写入后自动刷新界面）
     LaunchedEffect(Unit) {
         var tick = 0
-        try { CarrierSlots.sync(ctx) } catch (_: Throwable) {}   // 启动即识别卡1/卡2 运营商
+        // CarrierSlots.sync 含 su getprop 兜底（最长阻塞数秒），切 IO 线程执行，
+        // 避免主线程 ANR；dataVer++ 仍在主线程，UI 刷新行为不变
+        try { withContext(Dispatchers.IO) { CarrierSlots.sync(ctx) } } catch (_: Throwable) {}   // 启动即识别卡1/卡2 运营商
         while (true) {
             delay(4000)
             tick++
-            if (tick % 8 == 0) { try { CarrierSlots.sync(ctx) } catch (_: Throwable) {} }
+            if (tick % 8 == 0) { try { withContext(Dispatchers.IO) { CarrierSlots.sync(ctx) } } catch (_: Throwable) {} }
             dataVer++
         }
     }

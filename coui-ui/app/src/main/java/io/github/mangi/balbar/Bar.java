@@ -45,6 +45,12 @@ final class Bar {
     private static ClassLoader sCl;
     private static Context sApp;
     private static boolean sReceiverRegistered;
+    /** 上次尝试获取 Context 的时间（ensureContext 失败后惰性重试的节流）。 */
+    private static long sLastContextTryMs;
+    /** 三家 schedule 是否已成功启动（防 ensureContext 重试时重复启动）。 */
+    private static boolean sSchedulesStarted;
+    /** 历史误发通知是否已清理（Context 迟到时补做，只做一次）。 */
+    private static boolean sNotifCleared;
 
     private static volatile String sBalance = "";
     private static volatile String sBalance1 = "";
@@ -92,29 +98,9 @@ final class Bar {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
+                // Context 还没就绪也不要紧：rewrite/apply 入口会节流重试 ensureContext，
+                // 成功后在那里补注册接收器、清历史通知并启动三家 schedule。
                 ensureContext();
-                try {
-                    if (sApp != null) {
-                        NotificationManager nm = (NotificationManager) sApp.getSystemService(Context.NOTIFICATION_SERVICE);
-                        if (nm != null) nm.cancel(1);   // 清掉历史误发的 SystemUI「话费状态栏」通知
-                    }
-                } catch (Throwable t) {
-                }
-                try {
-                    if (sApp != null) UnicomApi.schedule(sApp);
-                } catch (Throwable t) {
-                    log("api schedule failed: " + t);
-                }
-                try {
-                    if (sApp != null) CbnApi.schedule(sApp);
-                } catch (Throwable t) {
-                    log("cbn schedule failed: " + t);
-                }
-                try {
-                    if (sApp != null) CmccWeb.schedule(sApp);
-                } catch (Throwable t) {
-                    log("cmcc schedule failed: " + t);
-                }
             }
         });
     }
@@ -142,6 +128,7 @@ final class Bar {
 
     private static void rewrite(XC_MethodHook.MethodHookParam param) {
         try {
+            if (sApp == null) ensureContext();   // install 时 Context 未就绪则在此惰性重试（内部节流）
             Object[] args = param.args;
             if (args == null || args.length < 2) return;
             if (!sEnabled) return;
@@ -313,8 +300,21 @@ final class Bar {
 
     // ------------------------------------------------------------ 状态
 
-    static Context ensureContext() {
-        if (sApp != null) return sApp;
+    /**
+     * 拿 SystemUI 的 Application Context。install 时 currentApplication() 可能为 null
+     * （SystemUI 早期），所以失败后允许在 rewrite/apply 入口重试，至少间隔 5 秒，
+     * 避免每次下发都反射 + 打日志。成功后补齐一次性初始化：load、注册接收器
+     * （sReceiverRegistered 防重）、清历史通知、启动三家 schedule（标志位防重，
+     * 且各 Api.schedule 自身也有 sRunning 守卫）。
+     */
+    static synchronized Context ensureContext() {
+        if (sApp != null) {
+            startSchedulesOnce();
+            return sApp;
+        }
+        long now = System.currentTimeMillis();
+        if (now - sLastContextTryMs < 5000) return null;
+        sLastContextTryMs = now;
         try {
             Class<?> at = Class.forName("android.app.ActivityThread");
             Object app = at.getMethod("currentApplication").invoke(null);
@@ -322,11 +322,48 @@ final class Bar {
                 sApp = (Context) app;
                 load();
                 registerReceiver();
+                clearLegacyNotifOnce();
+                startSchedulesOnce();
             }
         } catch (Throwable t) {
             log("context unavailable: " + t);
         }
         return sApp;
+    }
+
+    private static void clearLegacyNotifOnce() {
+        if (sNotifCleared || sApp == null) return;
+        sNotifCleared = true;
+        try {
+            NotificationManager nm = (NotificationManager) sApp.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(1);   // 清掉历史误发的 SystemUI「话费状态栏」通知
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 调用方须持有 Bar 类锁（ensureContext 已 synchronized）。全部成功才置标志，失败的下次重试。 */
+    private static void startSchedulesOnce() {
+        if (sSchedulesStarted || sApp == null) return;
+        boolean ok = true;
+        try {
+            UnicomApi.schedule(sApp);
+        } catch (Throwable t) {
+            ok = false;
+            log("api schedule failed: " + t);
+        }
+        try {
+            CbnApi.schedule(sApp);
+        } catch (Throwable t) {
+            ok = false;
+            log("cbn schedule failed: " + t);
+        }
+        try {
+            CmccWeb.schedule(sApp);
+        } catch (Throwable t) {
+            ok = false;
+            log("cmcc schedule failed: " + t);
+        }
+        if (ok) sSchedulesStarted = true;
     }
 
     private static void load() {
@@ -393,20 +430,24 @@ final class Bar {
             sApp.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    // 只接受本模块 App 发来的广播（receiver 是 EXPORTED，防止其它应用伪造余额/cookie）
+                    // 只接受本模块 App 发来的广播（receiver 是 EXPORTED，防止其它应用伪造余额/cookie）。
+                    // fail-closed：getSentFromUid() 在 Android 14+ 可用（本模块 minSdk 34），
+                    // 合法发送方就是本 App；拿不到发送方 uid 或查不到本 App uid 时无法校验，
+                    // 一律拒绝处理，宁可丢一次推送也不能让伪造广播写入登录态。
+                    int uid = -1;
+                    int appUid = -1;
                     try {
-                        int uid = getSentFromUid();
-                        int appUid = -1;
-                        try {
-                            appUid = context.getPackageManager()
-                                    .getApplicationInfo(Common.APP, 0).uid;
-                        } catch (Throwable ignored) {
-                        }
-                        if (uid >= 0 && appUid >= 0 && uid != appUid) {
-                            log("reject push from uid=" + uid + " app=" + appUid);
-                            return;
-                        }
+                        uid = getSentFromUid();
                     } catch (Throwable ignored) {
+                    }
+                    try {
+                        appUid = context.getPackageManager()
+                                .getApplicationInfo(Common.APP, 0).uid;
+                    } catch (Throwable ignored) {
+                    }
+                    if (uid < 0 || appUid < 0 || uid != appUid) {
+                        log("reject push from uid=" + uid + " app=" + appUid);
+                        return;
                     }
                     apply(intent);
                 }
@@ -435,6 +476,7 @@ final class Bar {
     private static void apply(Intent i) {
         if (i == null) return;
         try {
+            if (sApp == null) ensureContext();   // Context 迟到时先补初始化（内部节流），否则 cookie/session 等分支会被 sApp!=null 挡掉
             if (i.hasExtra(Common.EXTRA_BALANCE)) {
                 sBalance = str(i, Common.EXTRA_BALANCE);
             }
@@ -692,6 +734,26 @@ final class Bar {
                 if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
                 else if (v instanceof Number) ed.putLong(k, ((Number) v).longValue());
                 else ed.putString(k, String.valueOf(v));
+                // balance1/2、remain1/2 在内存里有对应字段，apply() 紧接着的 save()
+                // 会用内存值全量写回这组键；只写 prefs 不更新内存，刚合并的新值
+                // 立刻被旧值盖掉、refreshFlow 用的也是旧值。所以合并时同步内存字段
+                // 与「已显式设置」标志，让 save() 写回的正是合并后的值。
+                if (v instanceof String) {
+                    String sv = (String) v;
+                    if (Common.KEY_BALANCE1.equals(k)) {
+                        sBalance1 = sv;
+                        sB1Set = true;
+                    } else if (Common.KEY_BALANCE2.equals(k)) {
+                        sBalance2 = sv;
+                        sB2Set = true;
+                    } else if (Common.KEY_REMAIN1.equals(k)) {
+                        sRemain1 = sv;
+                        sR1Set = true;
+                    } else if (Common.KEY_REMAIN2.equals(k)) {
+                        sRemain2 = sv;
+                        sR2Set = true;
+                    }
+                }
             }
             ed.apply();
             log("data merged from app");

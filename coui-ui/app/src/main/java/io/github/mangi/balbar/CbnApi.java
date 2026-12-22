@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -19,6 +21,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Cipher;
 
@@ -39,6 +42,10 @@ final class CbnApi {
     private static android.os.Handler sHandler;
     private static boolean sRunning;
     private static Runnable sTick;
+    /** single-flight：在飞时重复触发直接跳过，避免并发 sync 互相覆盖 prefs。 */
+    private static final AtomicBoolean sInFlight = new AtomicBoolean(false);
+    /** 响应体硬上限，防异常/被劫持响应把 SystemUI 内存打满。 */
+    private static final int MAX_RESP = 2 * 1024 * 1024;
 
     private CbnApi() {}
 
@@ -74,11 +81,27 @@ final class CbnApi {
                 }
                 final Runnable self = this;
                 new Thread(new Runnable() { @Override public void run() {
-                    boolean ok = false;
-                    try { ok = sync(ctx); } catch (Throwable ignored) {}
+                    int st = 0;
+                    try { st = syncStatus(ctx); } catch (Throwable ignored) {}
                     long delay = intervalMs(ctx);
-                    // 失败（网络/超时）5 分钟后再试，别等一整个周期
-                    if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
+                    if (st < 0) {
+                        // 已有 sync 在飞：不算失败、不计退避，1 分钟后再看
+                        delay = Math.min(delay, 60 * 1000L);
+                    } else if (st == 0) {
+                        // 连续失败指数退避（5→10→20→30 分钟封顶，对齐移动 CmccWeb），
+                        // session 过期时不再每 5 分钟无限重试。计数持久化，重启不归零。
+                        int fail = 1;
+                        try {
+                            SharedPreferences spf = prefs(ctx);
+                            fail = spf.getInt("cbn_fail_n", 0) + 1;
+                            spf.edit().putInt("cbn_fail_n", fail).apply();
+                        } catch (Throwable ignored) {}
+                        long backoff = 5L * 60 * 1000L * (1L << Math.min(fail - 1, 3));
+                        delay = Math.min(delay, Math.min(backoff, 30L * 60 * 1000L));
+                    } else {
+                        try { prefs(ctx).edit().putInt("cbn_fail_n", 0).apply(); }
+                        catch (Throwable ignored) {}
+                    }
                     if (sTick == self) sHandler.postDelayed(self, delay);
                 }}, "balbar-cbn").start();
             }
@@ -221,16 +244,43 @@ final class CbnApi {
         c.setRequestProperty("Access", access);
         if (session != null && !session.isEmpty()) c.setRequestProperty("Session", session);
         c.setRequestProperty("User-Agent", "Mozilla/5.0 MicroMessenger/8.0.50 miniProgram");
-        OutputStream os = c.getOutputStream();
-        os.write(body.getBytes("UTF-8"));
-        os.close();
-        InputStream in = c.getInputStream();
-        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-        in.close();
-        return bo.toString("UTF-8");
+        try {
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+            int code = c.getResponseCode();
+            // HTTP>=400 读 errorStream 保留错误体（旧写法 getInputStream 直接抛、错误信息丢失）
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String resp = readLimited(in);
+            if (code >= 400) {
+                String head = resp.length() > 500 ? resp.substring(0, 500) : resp;
+                throw new IOException("HTTP " + code + ": " + head);
+            }
+            return resp;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** 读完整响应（上限 MAX_RESP），超限抛 IOException 中断；流在本方法内关闭。 */
+    private static String readLimited(InputStream in) throws IOException {
+        if (in == null) return "";
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > MAX_RESP) {
+                    throw new IOException("response too large > " + MAX_RESP + " bytes");
+                }
+                bo.write(buf, 0, n);
+            }
+            return bo.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Throwable ignored) {}
+        }
     }
 
     private static String URLEncoderCompat(String s) throws Exception {
@@ -377,7 +427,28 @@ final class CbnApi {
         return -1;
     }
 
+    /** 成功返回 true；已有 sync 在飞时直接跳过并返回 false。 */
     static boolean sync(Context ctx) {
+        return syncStatus(ctx) == 1;
+    }
+
+    /**
+     * single-flight 入口：1=成功，0=失败，-1=已有 sync 在飞被跳过。
+     * sync 内部只调 fetchPkgs、不递归调 sync，不会自锁。
+     */
+    static int syncStatus(Context ctx) {
+        if (!sInFlight.compareAndSet(false, true)) {
+            Log.i(TAG, "sync already in flight, skip");
+            return -1;
+        }
+        try {
+            return syncInternal(ctx) ? 1 : 0;
+        } finally {
+            sInFlight.set(false);
+        }
+    }
+
+    private static boolean syncInternal(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         String sid = sp.getString(Common.KEY_CBN_SESSION, "");
         if (sid == null || sid.isEmpty()) {

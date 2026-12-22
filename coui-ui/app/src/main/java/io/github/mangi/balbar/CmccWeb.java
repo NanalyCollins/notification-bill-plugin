@@ -5,10 +5,13 @@ import android.content.SharedPreferences;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -40,6 +43,10 @@ final class CmccWeb {
     private static android.os.Handler sHandler;
     private static boolean sRunning;
     private static Runnable sTick;
+    /** single-flight：在飞时重复触发直接跳过，避免并发 sync 竞态改 cmcc_fail_n / 互相覆盖 prefs。 */
+    private static final AtomicBoolean sInFlight = new AtomicBoolean(false);
+    /** 响应体硬上限，防异常/被劫持响应把 SystemUI 内存打满。 */
+    private static final int MAX_RESP = 2 * 1024 * 1024;
 
     private CmccWeb() {}
 
@@ -75,9 +82,15 @@ final class CmccWeb {
                 }
                 final Runnable self = this;
                 new Thread(new Runnable() { @Override public void run() {
-                    boolean ok = false;
-                    try { ok = sync(ctx); } catch (Throwable ignored) {}
+                    int st = 0;
+                    try { st = syncStatus(ctx); } catch (Throwable ignored) {}
+                    boolean ok = st == 1;
                     long delay = intervalMs(ctx);
+                    if (st < 0) {
+                        // 已有 sync 在飞：不算失败、不动 cmcc_fail_n，1 分钟后再看
+                        if (sTick == self) sHandler.postDelayed(self, Math.min(delay, 60 * 1000L));
+                        return;
+                    }
                     // 失败（网络/超时）5 分钟后再试，别等一整个周期；
                     // 连续失败逐步退避（5→10→20→30 分钟封顶），避免 cookie 过期时每 5 分钟反复拉起 App 续期
                     if (!ok) {
@@ -217,35 +230,73 @@ final class CmccWeb {
             c.setRequestProperty("Lrsbhbg8", LRSBH);
             c.setRequestProperty("e76ccba5165fa9b4966ad82a0088e520", randUuid());
         }
-        if (body != null) {
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", ctype);
-            OutputStream os = c.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.close();
-        }
-        int code = c.getResponseCode();
-        if (setCookieOut != null) {
-            java.util.Map<String, java.util.List<String>> hs = c.getHeaderFields();
-            for (java.util.Map.Entry<String, java.util.List<String>> e : hs.entrySet()) {
-                if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie")) {
-                    for (String v : e.getValue()) setCookieOut.append(v).append(';');
+        try {
+            if (body != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", ctype);
+                OutputStream os = c.getOutputStream();
+                os.write(body.getBytes("UTF-8"));
+                os.close();
+            }
+            int code = c.getResponseCode();
+            if (setCookieOut != null) {
+                java.util.Map<String, java.util.List<String>> hs = c.getHeaderFields();
+                for (java.util.Map.Entry<String, java.util.List<String>> e : hs.entrySet()) {
+                    if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie")) {
+                        for (String v : e.getValue()) setCookieOut.append(v).append(';');
+                    }
                 }
             }
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            return readLimited(in);
+        } finally {
+            c.disconnect();
         }
-        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-        if (in != null) {
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            in.close();
-        }
-        return bo.toString("UTF-8");
     }
 
-    /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true。 */
+    /** 读完整响应（上限 MAX_RESP），超限抛 IOException 中断；流在本方法内关闭。 */
+    private static String readLimited(InputStream in) throws IOException {
+        if (in == null) return "";
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > MAX_RESP) {
+                    throw new IOException("response too large > " + MAX_RESP + " bytes");
+                }
+                bo.write(buf, 0, n);
+            }
+            return bo.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true；已有 sync 在飞时跳过并返回 false。 */
     static boolean sync(Context ctx) {
+        return syncStatus(ctx) == 1;
+    }
+
+    /**
+     * single-flight 入口：1=成功，0=失败，-1=已有 sync 在飞被跳过。
+     * sync 内部续期走 CmccWebView、不递归调 sync，不会自锁。
+     */
+    static int syncStatus(Context ctx) {
+        if (!sInFlight.compareAndSet(false, true)) {
+            Log.i(TAG, "sync already in flight, skip");
+            return -1;
+        }
+        try {
+            return syncInternal(ctx) ? 1 : 0;
+        } finally {
+            sInFlight.set(false);
+        }
+    }
+
+    private static boolean syncInternal(Context ctx) {
         try {
             final long t0 = System.currentTimeMillis();
             SharedPreferences sp = prefs(ctx);

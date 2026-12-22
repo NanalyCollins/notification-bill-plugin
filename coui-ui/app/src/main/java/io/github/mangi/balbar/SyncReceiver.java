@@ -33,8 +33,10 @@ public final class SyncReceiver extends BroadcastReceiver {
             sysUid = ai.uid;
         } catch (Throwable ignored) {
         }
-        if (uid >= 0 && sysUid >= 0) return uid == sysUid;
-        return true;   // 取不到 uid 时不阻断（旧系统/隐藏 API 限制）
+        // fail-closed：广播只是降级通道，无法校验发送方时一律拒绝；
+        // 主通道 SyncProvider.call() 有 Binder uid 校验，不受此影响。
+        if (uid < 0 || sysUid < 0) return false;
+        return uid == sysUid;
     }
 
     @Override
