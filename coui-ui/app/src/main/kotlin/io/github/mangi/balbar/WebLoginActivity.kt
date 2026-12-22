@@ -2,6 +2,7 @@ package io.github.collins.balbar
 
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -113,9 +114,21 @@ class WebLoginActivity : ComponentActivity() {
                                     cm.setAcceptThirdPartyCookies(this, true)
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
+                                    // 关 file/content 访问与混合内容（JS/DOM storage 登录需要，保留）
+                                    CmccWebView.harden(settings)
                                     settings.javaScriptCanOpenWindowsAutomatically = true
                                     settings.setSupportMultipleWindows(false)
                                     webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView,
+                                            request: WebResourceRequest?,
+                                        ): Boolean {
+                                            // 非 https 一律拦截；未知 https 域名放行并记日志，
+                                            // 避免登录跳转链/验证码风控域名被白名单卡死
+                                            return !CmccWebView.shouldAllowNavigation(
+                                                request?.url?.toString(), false)
+                                        }
+
                                         override fun onPageFinished(view: WebView, url: String) {
                                             canGoBack = view.canGoBack()
                                             // 登录成功后（cookie 里出现 riskToken）自动保存

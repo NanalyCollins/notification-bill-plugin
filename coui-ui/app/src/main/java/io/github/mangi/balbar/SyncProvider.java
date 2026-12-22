@@ -19,7 +19,6 @@ import android.util.Log;
 public final class SyncProvider extends ContentProvider {
 
     private static final String TAG = "BalBarSync";
-    static final String AUTHORITY = "io.github.collins.balbar.sync";
     static final String METHOD_PUSH_DATA = "pushData";
     static final String METHOD_RENEW = "renew";
 
