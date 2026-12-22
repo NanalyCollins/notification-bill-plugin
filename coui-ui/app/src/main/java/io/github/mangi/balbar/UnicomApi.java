@@ -38,7 +38,6 @@ final class UnicomApi {
     /** 余量查询：给「已用流量 / 总量 / 每包百分比 / 套餐名」。带 Cookie + 手机号即可（实测无需加密头）。 */
     private static final String API_DETAIL =
             "https://m.client.10010.com/servicequerybusiness/operationservice/queryOcsPackageFlowLeftContentRevisedInJune";
-    private static final long PERIOD_MS = 30 * 60 * 1000L;
 
     private static Handler sHandler;
     private static boolean sRunning;

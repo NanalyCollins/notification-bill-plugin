@@ -7,7 +7,9 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.net.Uri;
 import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -31,6 +33,61 @@ final class CmccWebView {
     private static final AtomicBoolean sRenewing = new AtomicBoolean(false);
 
     private CmccWebView() {
+    }
+
+    /**
+     * 主框架导航域名白名单（子域名放行）。依据：代码实际只加载 wx.10086.cn；
+     * 移动登录/SSO 跳转链常见 chinamobile.com、139.com，验证码风控常见 geetest.com。
+     * 未知 https 域名：登录 WebView 放行并记日志（防卡死正常登录），
+     * 隐藏续期 WebView 严格拦截（只加载硬编码首页，无跳第三方必要）。
+     */
+    private static final String[] ALLOWED_HOSTS = {
+            "10086.cn", "chinamobile.com", "139.com", "geetest.com",
+    };
+
+    static boolean isAllowedHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        for (String d : ALLOWED_HOSTS) {
+            if (h.equals(d) || h.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 主框架导航是否放行。非 https（file/content/intent/javascript 等）一律拦截；
+     * strict=true 时名单外 https 也拦截，strict=false 时放行但只打域名日志。
+     */
+    static boolean shouldAllowNavigation(String url, boolean strict) {
+        try {
+            Uri u = Uri.parse(url == null ? "" : url);
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (!"https".equalsIgnoreCase(scheme)) {
+                Log.w(TAG, "block non-https nav scheme=" + scheme + " host=" + host);
+                return false;
+            }
+            if (isAllowedHost(host)) return true;
+            if (strict) {
+                Log.w(TAG, "block nav host=" + host);
+                return false;
+            }
+            Log.w(TAG, "allow unknown https nav host=" + host);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** WebView 配置收紧（登录/续期共用）：关 file/content 访问与混合内容，JS/DOM storage 保留（登录需要）。 */
+    @SuppressWarnings("deprecation")
+    static void harden(WebSettings s) {
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setGeolocationEnabled(false);
     }
 
     static void openLogin(Activity a) {
@@ -113,10 +170,17 @@ final class CmccWebView {
                         WebSettings s = wv.getSettings();
                         s.setJavaScriptEnabled(true);
                         s.setDomStorageEnabled(true);
+                        harden(s);
                         CookieManager cm = CookieManager.getInstance();
                         cm.setAcceptCookie(true);
                         cm.setAcceptThirdPartyCookies(wv, true);
                         wv.setWebViewClient(new WebViewClient() {
+                            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                                // 隐藏续期只加载硬编码首页，严格白名单
+                                return !shouldAllowNavigation(
+                                        req == null || req.getUrl() == null ? null : req.getUrl().toString(), true);
+                            }
+
                             @Override public void onPageFinished(WebView view, String url) {
                                 if (!done.compareAndSet(false, true)) return;
                                 try {

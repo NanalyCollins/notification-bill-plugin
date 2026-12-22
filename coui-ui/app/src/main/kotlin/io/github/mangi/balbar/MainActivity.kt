@@ -324,7 +324,19 @@ private fun App() {
                 if (!silentIfLatest) try { Toast.makeText(ctx, "已是最新版本（$curVer）", Toast.LENGTH_LONG).show() } catch (_: Throwable) {}
                 return@launch
             }
-            updTag = res[0]; updForced = res[1] == "force"; updNotes = res[2]; updVisible = true
+            // 强制更新防锁定：同一版本最多强弹 3 次，超限降级为普通提示；
+            // 且弹窗始终可「稍后」关闭（见下方 Dialog），发布误标/仓库被盗也锁不死用户
+            var forced = res[1] == "force"
+            if (forced) {
+                try {
+                    val sp = ctx.getSharedPreferences(Common.PREFS, Context.MODE_PRIVATE)
+                    val k = "force_update_shown_" + res[0]
+                    val n = sp.getInt(k, 0) + 1
+                    sp.edit().putInt(k, n).apply()
+                    if (n > 3) forced = false
+                } catch (_: Throwable) { forced = false }
+            }
+            updTag = res[0]; updForced = forced; updNotes = res[2]; updVisible = true
         }
     }
 
@@ -332,17 +344,17 @@ private fun App() {
 
     Dialog(
         visible = updVisible,
-        onDismissRequest = { if (!updForced) updVisible = false },
+        // 强制更新也可关闭/稍后，不再锁死（同版本强弹次数上限见 doCheck）
+        onDismissRequest = { updVisible = false },
         title = if (updForced) "请更新 $updTag（强制）" else "发现新版本 $updTag",
-        message = updNotes.ifBlank { if (updForced) "发布者要求更新到 $updTag，请更新后使用。" else "有新版本可用，可在“关于”里检查更新。" },
+        message = updNotes.ifBlank { if (updForced) "发布者要求更新到 $updTag，建议尽快更新。" else "有新版本可用，可在“关于”里检查更新。" },
         confirmAction = CouiDialogAction("去更新", onClick = {
             try {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/NanalyCollins/notification-bill-plugin/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Throwable) {}
             updVisible = false
-            if (updForced) (ctx as? android.app.Activity)?.finish()
         }),
-        dismissAction = if (updForced) null else CouiDialogAction("稍后", onClick = { updVisible = false }),
+        dismissAction = CouiDialogAction("稍后", onClick = { updVisible = false }),
         material = null,
         backdrop = null,
     )
