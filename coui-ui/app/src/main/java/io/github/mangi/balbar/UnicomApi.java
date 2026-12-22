@@ -125,7 +125,9 @@ final class UnicomApi {
             }
         };
         sTick = tick;
-        sHandler.postDelayed(tick, intervalMs(ctx));
+        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，联通 3 秒）。
+        // 后续仍走 tick 内的 interval/退避排程，不受影响。
+        sHandler.postDelayed(tick, 3000L);
     }
 
     /** 间隔改变后重新排程。 */
@@ -270,9 +272,17 @@ final class UnicomApi {
             String flow = flowNum == null ? null : flowNum + (flowUnit == null ? "" : flowUnit);
             if (fee == null && flow == null) {
                 sAuthFail = true;   // 收到响应但解析不到数据：多半是 Cookie 失效
-                String head = resp.length() > 160 ? resp.substring(0, 160) : resp;
-                setMsg(ctx, "HTTP " + code + " 未解析到数据：" + head);
-                Log.w(TAG, "parsed nothing: " + head);
+                setMsg(ctx, "HTTP " + code + " 未解析到数据");
+                Log.w(TAG, "parsed nothing http=" + code + " len=" + resp.length());
+                return false;
+            }
+            if (fee == null || flow == null) {
+                // 半截数据（话费/流量只拉到一半）：不写 prefs、不刷 api_ok/时间戳，
+                // 保留旧值，别把半截冒充新鲜数据。响应本身有数据，不算登录失效、不触发续期。
+                setMsg(ctx, "HTTP " + code + " 数据不完整（话费" + (fee == null ? "缺失" : "正常")
+                        + "，流量" + (flow == null ? "缺失" : "正常") + "），保留旧值");
+                Log.w(TAG, "partial data fee=" + (fee != null) + " flow=" + (flow != null)
+                        + " http=" + code);
                 return false;
             }
             push(ctx, fee, flow);
@@ -308,9 +318,7 @@ final class UnicomApi {
                 String star = match(resp, "\"levelNum\"\\s*:\\s*\"?([^\"},]+)");
                 if (star != null) ed.putString(Common.KEY_STAR, star.trim());
                 ed.apply();
-                if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
-                    sp.edit().putString(Common.KEY_CARRIER1, "中国联通").apply();
-                }
+                // 不再无条件回填 carrier1=中国联通：联通可能在卡2，运营商名归 CarrierSlots 物理识别写
             } catch (Throwable ignored) {
             }
             try {
@@ -394,12 +402,14 @@ final class UnicomApi {
             String usedMb = match(resp, "\"allUserFlow\"\\s*:\\s*\"?(-?[0-9.]+)");
             String pkg = match(resp, "\"packageName\"\\s*:\\s*\"([^\"]*)\"");
             String sms = match(resp, "\"smsSumresource\"\\s*:\\s*\"?(-?[0-9.]+)");
-            if (remain == null && usedMb == null) {
-                Log.i(TAG, "detail: parse none http=" + code);
+            if (remain == null || usedMb == null) {
+                // 剩余/已用缺一个就算出的总量/百分比都是假的：保留旧详情，不写半截
+                Log.i(TAG, "detail: parse partial remain=" + (remain != null)
+                        + " used=" + (usedMb != null) + " http=" + code);
                 return;
             }
-            double r = remain == null ? 0 : Double.parseDouble(remain);      // 剩余, GB
-            double u = usedMb == null ? 0 : Double.parseDouble(usedMb) / 1024.0; // 已用, MB→GB
+            double r = Double.parseDouble(remain);      // 剩余, GB
+            double u = Double.parseDouble(usedMb) / 1024.0; // 已用, MB→GB
             double total = r + u;
             int pct = total > 0 ? (int) Math.round(u / total * 100) : 0;
             String usedS = String.format(Locale.US, "%.2fGB", u);
@@ -480,16 +490,16 @@ final class UnicomApi {
                     && sp.getString(Common.KEY_CARRIER1, "").contains("联通"))) mask |= 1;
             if ("联通".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
                     && sp.getString(Common.KEY_CARRIER2, "").contains("联通"))) mask |= 2;
-            boolean known = sp.getBoolean(Common.KEY_HAS_SIM1, false) || sp.getBoolean(Common.KEY_HAS_SIM2, false);
             if (mask == 0 && (auto1 || auto2)) {
-                // SystemUI 首装/清 prefs 时没有 CarrierSlots 的缓存，按真实订阅识别，别固定猜卡1
+                // SystemUI 首装/清 prefs 时没有 CarrierSlots 的缓存，按真实订阅识别
                 int s = slotOfUnicom(ctx);
                 if (s == 0 && auto1) mask |= 1;
                 else if (s == 1 && auto2) mask |= 2;
             }
-            if (mask == 0 && auto1 && auto2 && !known) mask = 1;
+            // 识别不到就返回 0：不猜卡1（猜错会把联通数据写到别的运营商那行），
+            // 本次跳过卡槽写入，数据只留模块 prefs，等 CarrierSlots/订阅识别出来再推。
             return mask;
-        } catch (Throwable t) { return 1; }
+        } catch (Throwable t) { return 0; }
     }
 
     /** 按活动订阅识别联通卡槽，供 SystemUI 侧没有缓存时兜底。 */
@@ -556,16 +566,54 @@ final class UnicomApi {
     }
 
     private static String segment(String json, String type) {
-        int i = json.indexOf("\"type\":\"" + type + "\"");
-        if (i < 0) return null;
-        int end = json.indexOf("\"type\":\"", i + 8);
+        Matcher m = Pattern.compile("\"type\"\\s*:\\s*\"" + type + "\"").matcher(json);
+        if (!m.find()) return null;
+        int i = m.start();
+        Matcher next = Pattern.compile("\"type\"\\s*:\\s*\"").matcher(json);
+        int end = next.find(m.end()) ? next.start() : -1;
         return end > 0 ? json.substring(i, end) : json.substring(i);
     }
 
+    /**
+     * 取 type=X 的条目里的 field。优先 JSONObject 递归找 {"type":"X",...} 对象，
+     * 字段顺序变化、number 是数字型还是字符串型都能解析；
+     * JSON 解析失败才退回放宽后的正则（容忍空格与数字型）。
+     */
     private static String item(String json, String type, String field) {
+        try {
+            org.json.JSONObject hit = findTyped(new org.json.JSONObject(json), type);
+            if (hit != null && hit.has(field) && !hit.isNull(field)) {
+                String v = hit.optString(field, "");
+                return v.isEmpty() ? null : v;
+            }
+            if (hit != null) return null;   // 条目在但没这个字段，别去别处乱抓
+        } catch (Throwable ignored) {
+        }
         String seg = segment(json, type);
         if (seg == null) return null;
-        return match(seg, "\"" + field + "\":\"([^\"]+)\"");
+        String v = match(seg, "\"" + field + "\"\\s*:\\s*\"([^\"]+)\"");
+        if (v == null) v = match(seg, "\"" + field + "\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
+        return v;
+    }
+
+    /** 深度优先找 type 字段等于目标值的对象（响应是 data 里嵌条目数组）。 */
+    private static org.json.JSONObject findTyped(Object node, String type) {
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject o = (org.json.JSONObject) node;
+            if (type.equals(o.optString("type", ""))) return o;
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                org.json.JSONObject hit = findTyped(o.opt(keys.next()), type);
+                if (hit != null) return hit;
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray a = (org.json.JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject hit = findTyped(a.opt(i), type);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     private static String match(String s, String re) {

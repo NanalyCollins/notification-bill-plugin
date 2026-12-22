@@ -73,17 +73,15 @@ public final class SyncReceiver extends BroadcastReceiver {
                 if (!o.has(lk)) continue;
                 long nv = 0, cur = 0;
                 try { nv = Long.parseLong(String.valueOf(o.opt(lk))); } catch (Throwable ignored) {}
-                try { cur = Long.parseLong(sp.getString(lk, "0")); } catch (Throwable ignored) {}
+                cur = Common.prefLong(sp, lk, 0);
                 if (nv < cur) skip.add(pre);
             }
             for (String k : Common.DATA_KEYS) {
                 if (!o.has(k)) continue;
                 int us = k.indexOf('_');
                 if (us > 0 && skip.contains(k.substring(0, us))) continue;
-                Object v = o.opt(k);
-                if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
-                else if (v instanceof Number) ed.putLong(k, ((Number) v).longValue());
-                else ed.putString(k, String.valueOf(v));
+                // 与 Bar.applyDataJson 共用规范化写入，避免 Number→Long、NULL→"null" 类型漂移
+                Common.putDataValue(ed, k, o.opt(k));
             }
             ed.apply();
             final Context app = context.getApplicationContext();

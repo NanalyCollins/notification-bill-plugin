@@ -110,7 +110,9 @@ final class CmccWeb {
             }
         };
         sTick = tick;
-        sHandler.postDelayed(tick, intervalMs(ctx));
+        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，移动 5 秒）。
+        // 后续仍走 tick 内的 interval/退避排程，不受影响。
+        sHandler.postDelayed(tick, 5000L);
     }
 
     static void restart(final Context ctx) {
@@ -124,13 +126,28 @@ final class CmccWeb {
         try {
             SharedPreferences sp = prefs(ctx);
             String ck = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
-            if (ck.equals(sp.getString("cmcc_pushed", ""))) return;
+            // cmcc_pushed 只存 Cookie 的 SHA-256，不再在 prefs 里多留一份完整登录态副本。
+            // 旧版本存的是完整 Cookie，与 hash 不等 → 升级后会多推一次，之后恢复只在变化时推。
+            String hash = sha256(ck);
+            if (hash.equals(sp.getString("cmcc_pushed", ""))) return;
             android.content.Intent i = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
             i.putExtra(Common.EXTRA_CMCC_COOKIE, ck);
             ctx.sendBroadcast(i);
-            sp.edit().putString("cmcc_pushed", ck).apply();
+            sp.edit().putString("cmcc_pushed", hash).apply();
             Log.i(TAG, "pushed cmcc cookie to SystemUI len=" + ck.length());
         } catch (Throwable t) { Log.w(TAG, "push cookie fail", t); }
+    }
+
+    private static String sha256(String s) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable t) {
+            return "h" + s.hashCode();   // 理论上走不到；也别退回存完整 Cookie
+        }
     }
 
     static SharedPreferences prefs(Context c) {
@@ -174,7 +191,7 @@ final class CmccWeb {
         try {
             String h = req("GET", API_PAGE, null, null, cookie, null, null);
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("csrf\\s*=\\s*'([^']+)'").matcher(h);
-            if (m.find()) { Log.i(TAG, "csrf(bind)=" + m.group(1)); return m.group(1); }
+            if (m.find()) { Log.i(TAG, "csrf(bind) len=" + m.group(1).length()); return m.group(1); }
         } catch (Throwable t) { Log.w(TAG, "csrf bind", t); }
         return "";
     }
@@ -337,20 +354,23 @@ final class CmccWeb {
                 try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
                 if (last < t0) {
                     prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
-                    Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
+                    Log.w(TAG, "empty dec (cookie 可能已过期); raw len=" + resp.length());
                 } else {
                     Log.i(TAG, "empty dec but 另一线程已成功续期，忽略本次失败");
                 }
                 return false;
             }
-            Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));
+            Log.i(TAG, "margin len=" + json.length());
 
             String flow = "", total = "", used = "", pct = "", voice = "";
             try {
+                // 逐层判 null：旧写法 optJSONObject 链式调用任一层为 null 就 NPE 被吞，
+                // 后面的 grab 兜底根本执行不到。
                 org.json.JSONObject root = new org.json.JSONObject(json);
-                org.json.JSONObject rd = root.optJSONObject("data").optJSONObject("resultData");
-                org.json.JSONObject pf = rd.optJSONObject("planRemianFlowInfo");
-                org.json.JSONObject pr = pf.optJSONObject("planRemian");
+                org.json.JSONObject data = root.optJSONObject("data");
+                org.json.JSONObject rd = data == null ? null : data.optJSONObject("resultData");
+                org.json.JSONObject pf = rd == null ? null : rd.optJSONObject("planRemianFlowInfo");
+                org.json.JSONObject pr = pf == null ? null : pf.optJSONObject("planRemian");
                 if (pr != null) {
                     flow = pr.optString("remainNum", "");
                     total = pr.optString("sumNum", "");
@@ -358,15 +378,17 @@ final class CmccWeb {
                     double t = num(total), u = num(used);
                     if (t > 0) pct = String.valueOf((int) Math.round(u * 100 / t));
                 }
-                org.json.JSONObject vf = rd.optJSONObject("planRemianVoiceInfo");
+                org.json.JSONObject vf = rd == null ? null : rd.optJSONObject("planRemianVoiceInfo");
                 if (vf != null && vf.optJSONObject("planRemian") != null)
                     voice = vf.optJSONObject("planRemian").optString("remainNum", "");
-                if (total.isEmpty()) {   // 兜底：老解析
-                    flow = grab(json, "planRemian", "remainNum");
-                    total = grab(json, "planRemian", "sumNum");
-                    voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
-                }
             } catch (Throwable ignored) {}
+            if (total.isEmpty()) {   // 兜底：老解析（结构变化/中间层为 null 时也能走到）
+                String f2 = grab(json, "planRemian", "remainNum");
+                String t2 = grab(json, "planRemian", "sumNum");
+                if (!t2.isEmpty()) { flow = f2; total = t2; }
+                if (voice.isEmpty())
+                    voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
+            }
 
             if (flow.isEmpty() && total.isEmpty()) {
                 // 解密成功但业务失败（如 {"status":400,"message":"非法请求"}）：不能当成功写空值
@@ -374,7 +396,7 @@ final class CmccWeb {
                 try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
                 if (last < t0) {
                     prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
-                    Log.w(TAG, "margin no data: " + json.substring(0, Math.min(160, json.length())));
+                    Log.w(TAG, "margin no data len=" + json.length());
                     if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
                         try { Common.requestRenew(ctx, Common.RENEW_CMCC); } catch (Throwable ignored) {}
                     }
