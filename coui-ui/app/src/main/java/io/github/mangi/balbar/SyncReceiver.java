@@ -33,10 +33,8 @@ public final class SyncReceiver extends BroadcastReceiver {
             sysUid = ai.uid;
         } catch (Throwable ignored) {
         }
-        // fail-closed：广播只是降级通道，无法校验发送方时一律拒绝；
-        // 主通道 SyncProvider.call() 有 Binder uid 校验，不受此影响。
-        if (uid < 0 || sysUid < 0) return false;
-        return uid == sysUid;
+        if (uid >= 0 && sysUid >= 0) return uid == sysUid;
+        return true;   // 取不到 uid 时不阻断（旧系统/隐藏 API 限制）
     }
 
     @Override
@@ -73,15 +71,17 @@ public final class SyncReceiver extends BroadcastReceiver {
                 if (!o.has(lk)) continue;
                 long nv = 0, cur = 0;
                 try { nv = Long.parseLong(String.valueOf(o.opt(lk))); } catch (Throwable ignored) {}
-                cur = Common.prefLong(sp, lk, 0);
+                try { cur = Long.parseLong(sp.getString(lk, "0")); } catch (Throwable ignored) {}
                 if (nv < cur) skip.add(pre);
             }
             for (String k : Common.DATA_KEYS) {
                 if (!o.has(k)) continue;
                 int us = k.indexOf('_');
                 if (us > 0 && skip.contains(k.substring(0, us))) continue;
-                // 与 Bar.applyDataJson 共用规范化写入，避免 Number→Long、NULL→"null" 类型漂移
-                Common.putDataValue(ed, k, o.opt(k));
+                Object v = o.opt(k);
+                if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
+                else if (v instanceof Number) ed.putLong(k, ((Number) v).longValue());
+                else ed.putString(k, String.valueOf(v));
             }
             ed.apply();
             final Context app = context.getApplicationContext();

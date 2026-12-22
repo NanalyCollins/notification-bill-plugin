@@ -8,7 +8,6 @@ import android.os.Looper;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -16,7 +15,6 @@ import java.net.URL;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -38,16 +36,13 @@ final class UnicomApi {
     /** 余量查询：给「已用流量 / 总量 / 每包百分比 / 套餐名」。带 Cookie + 手机号即可（实测无需加密头）。 */
     private static final String API_DETAIL =
             "https://m.client.10010.com/servicequerybusiness/operationservice/queryOcsPackageFlowLeftContentRevisedInJune";
+    private static final long PERIOD_MS = 30 * 60 * 1000L;
 
     private static Handler sHandler;
     private static boolean sRunning;
     private static Runnable sTick;
     /** 最近一次 sync 是否因登录态失效（响应收到但解析不到数据）失败；网络异常不算。 */
     private static volatile boolean sAuthFail;
-    /** single-flight：在飞时重复触发直接跳过，避免并发 sync 互相覆盖 prefs / 重置 sAuthFail。 */
-    private static final AtomicBoolean sInFlight = new AtomicBoolean(false);
-    /** 响应体硬上限（gzip 解压后计），防异常/被劫持响应把 SystemUI 内存打满。 */
-    private static final int MAX_RESP = 2 * 1024 * 1024;
 
     private UnicomApi() {
     }
@@ -78,42 +73,15 @@ final class UnicomApi {
                     final Runnable self = this;
                     new Thread(new Runnable() {
                         @Override public void run() {
-                            int st = 0;
-                            try { st = syncStatus(ctx); } catch (Throwable ignored) {}
-                            long delay = intervalMs(ctx);
-                            if (st < 0) {
-                                // 已有 sync 在飞（手动刷新等）：不算失败、不请求续期，1 分钟后再看
-                                delay = Math.min(delay, 60 * 1000L);
-                            } else if (st == 0) {
-                                // 连续失败指数退避（5→10→20→30 分钟封顶，对齐移动 CmccWeb），
-                                // 避免 Cookie 失效时每 5 分钟反复拉起联通 App 续期。
-                                // 失败计数持久化：SystemUI 重启后退避不归零。
-                                int fail = 1;
-                                try {
-                                    SharedPreferences spf = prefs(ctx);
-                                    fail = spf.getInt("unicom_fail_n", 0) + 1;
-                                    spf.edit().putInt("unicom_fail_n", fail).apply();
-                                } catch (Throwable ignored) {}
-                                long backoff = 5L * 60 * 1000L * (1L << Math.min(fail - 1, 3));
-                                backoff = Math.min(backoff, 30L * 60 * 1000L);
-                                delay = Math.min(delay, backoff);
-                                // 只有登录态失效才请求续期；网络超时等不拉起联通 App。
-                                // 续期另加最小间隔（同退避时长），防多入口短时反复拉起。
-                                if (sAuthFail) {
-                                    try {
-                                        SharedPreferences spf = prefs(ctx);
-                                        long lastRenew = spf.getLong("unicom_renew_last", 0L);
-                                        if (System.currentTimeMillis() - lastRenew >= backoff) {
-                                            spf.edit().putLong("unicom_renew_last",
-                                                    System.currentTimeMillis()).apply();
-                                            Common.requestRenew(ctx, Common.RENEW_UNICOM);
-                                        }
-                                    } catch (Throwable ignored) {}
-                                }
-                            } else {
-                                try { prefs(ctx).edit().putInt("unicom_fail_n", 0).apply(); }
-                                catch (Throwable ignored) {}
+                            boolean ok = false;
+                            try { ok = sync(ctx); } catch (Throwable ignored) {}
+                            // 只有登录态失效才请求续期；网络超时等不拉起联通 App
+                            if (!ok && sAuthFail) {
+                                try { Common.requestRenew(ctx, Common.RENEW_UNICOM); } catch (Throwable ignored) {}
                             }
+                            long delay = intervalMs(ctx);
+                            // 失败（网络/超时）5 分钟后再试，别等一整个周期
+                            if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
                             if (sTick == self) sHandler.postDelayed(self, delay);
                         }
                     }, "balbar-api-tick").start();
@@ -124,9 +92,7 @@ final class UnicomApi {
             }
         };
         sTick = tick;
-        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，联通 3 秒）。
-        // 后续仍走 tick 内的 interval/退避排程，不受影响。
-        sHandler.postDelayed(tick, 3000L);
+        sHandler.postDelayed(tick, intervalMs(ctx));
     }
 
     /** 间隔改变后重新排程。 */
@@ -167,29 +133,8 @@ final class UnicomApi {
         }, "balbar-api").start();
     }
 
-    /** 同步拉取。成功返回 true；已有 sync 在飞时直接跳过并返回 false。 */
+    /** 同步拉取。成功返回 true。 */
     static boolean sync(Context ctx) {
-        return syncStatus(ctx) == 1;
-    }
-
-    /**
-     * single-flight 入口：1=成功，0=失败，-1=已有 sync 在飞被跳过。
-     * 区分跳过与失败，避免调用方把跳过误判为登录态失效而去续期/拉起 App。
-     * sync 内部只调 syncDetail、不递归调 sync，续期在 sync 返回后由调用方触发，不会自锁。
-     */
-    static int syncStatus(Context ctx) {
-        if (!sInFlight.compareAndSet(false, true)) {
-            Log.i(TAG, "sync already in flight, skip");
-            return -1;
-        }
-        try {
-            return syncInternal(ctx) ? 1 : 0;
-        } finally {
-            sInFlight.set(false);
-        }
-    }
-
-    private static boolean syncInternal(Context ctx) {
         sAuthFail = false;
         SharedPreferences sp = prefs(ctx);
         if (!sp.getBoolean(K_ON, false)) {
@@ -245,22 +190,17 @@ final class UnicomApi {
                     "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Version/4.0 Chrome/140.0.7339.25 Mobile Safari/537.36; "
                     + "unicom{version:android@13.0201,desmobile:0}");
-            int code;
-            String resp;
-            try {
-                OutputStream os = c.getOutputStream();
-                os.write(body.getBytes("UTF-8"));
-                os.close();
-                code = c.getResponseCode();
-                InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
-                String enc = c.getContentEncoding();
-                if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
-                    in = new GZIPInputStream(in);
-                }
-                resp = readAll(in);
-            } finally {
-                c.disconnect();
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            String enc = c.getContentEncoding();
+            if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
+                in = new GZIPInputStream(in);
             }
+            String resp = readAll(in);
             if (resp == null) {
                 setMsg(ctx, "HTTP " + code + " 空响应");
                 return false;
@@ -271,17 +211,9 @@ final class UnicomApi {
             String flow = flowNum == null ? null : flowNum + (flowUnit == null ? "" : flowUnit);
             if (fee == null && flow == null) {
                 sAuthFail = true;   // 收到响应但解析不到数据：多半是 Cookie 失效
-                setMsg(ctx, "HTTP " + code + " 未解析到数据");
-                Log.w(TAG, "parsed nothing http=" + code + " len=" + resp.length());
-                return false;
-            }
-            if (fee == null || flow == null) {
-                // 半截数据（话费/流量只拉到一半）：不写 prefs、不刷 api_ok/时间戳，
-                // 保留旧值，别把半截冒充新鲜数据。响应本身有数据，不算登录失效、不触发续期。
-                setMsg(ctx, "HTTP " + code + " 数据不完整（话费" + (fee == null ? "缺失" : "正常")
-                        + "，流量" + (flow == null ? "缺失" : "正常") + "），保留旧值");
-                Log.w(TAG, "partial data fee=" + (fee != null) + " flow=" + (flow != null)
-                        + " http=" + code);
+                String head = resp.length() > 160 ? resp.substring(0, 160) : resp;
+                setMsg(ctx, "HTTP " + code + " 未解析到数据：" + head);
+                Log.w(TAG, "parsed nothing: " + head);
                 return false;
             }
             push(ctx, fee, flow);
@@ -317,7 +249,9 @@ final class UnicomApi {
                 String star = match(resp, "\"levelNum\"\\s*:\\s*\"?([^\"},]+)");
                 if (star != null) ed.putString(Common.KEY_STAR, star.trim());
                 ed.apply();
-                // 不再无条件回填 carrier1=中国联通：联通可能在卡2，运营商名归 CarrierSlots 物理识别写
+                if (sp.getString(Common.KEY_CARRIER1, "").isEmpty()) {
+                    sp.edit().putString(Common.KEY_CARRIER1, "中国联通").apply();
+                }
             } catch (Throwable ignored) {
             }
             try {
@@ -377,22 +311,16 @@ final class UnicomApi {
                     "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Version/4.0 Chrome/140.0.7339.25 Mobile Safari/537.36; "
                     + "unicom{version:android@13.0201,desmobile:0}");
-            int code;
-            String resp;
-            try {
-                OutputStream os = c.getOutputStream();
-                os.write(body.getBytes("UTF-8"));
-                os.close();
-                code = c.getResponseCode();
-                InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
-                String enc = c.getContentEncoding();
-                if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
-                    in = new GZIPInputStream(in);
-                }
-                resp = readAll(in);
-            } finally {
-                c.disconnect();
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            String enc = c.getContentEncoding();
+            if (in != null && enc != null && enc.toLowerCase().contains("gzip")) {
+                in = new GZIPInputStream(in);
             }
+            String resp = readAll(in);
             if (resp == null) {
                 Log.i(TAG, "detail: empty resp http=" + code);
                 return;
@@ -401,14 +329,12 @@ final class UnicomApi {
             String usedMb = match(resp, "\"allUserFlow\"\\s*:\\s*\"?(-?[0-9.]+)");
             String pkg = match(resp, "\"packageName\"\\s*:\\s*\"([^\"]*)\"");
             String sms = match(resp, "\"smsSumresource\"\\s*:\\s*\"?(-?[0-9.]+)");
-            if (remain == null || usedMb == null) {
-                // 剩余/已用缺一个就算出的总量/百分比都是假的：保留旧详情，不写半截
-                Log.i(TAG, "detail: parse partial remain=" + (remain != null)
-                        + " used=" + (usedMb != null) + " http=" + code);
+            if (remain == null && usedMb == null) {
+                Log.i(TAG, "detail: parse none http=" + code);
                 return;
             }
-            double r = Double.parseDouble(remain);      // 剩余, GB
-            double u = Double.parseDouble(usedMb) / 1024.0; // 已用, MB→GB
+            double r = remain == null ? 0 : Double.parseDouble(remain);      // 剩余, GB
+            double u = usedMb == null ? 0 : Double.parseDouble(usedMb) / 1024.0; // 已用, MB→GB
             double total = r + u;
             int pct = total > 0 ? (int) Math.round(u / total * 100) : 0;
             String usedS = String.format(Locale.US, "%.2fGB", u);
@@ -489,16 +415,16 @@ final class UnicomApi {
                     && sp.getString(Common.KEY_CARRIER1, "").contains("联通"))) mask |= 1;
             if ("联通".equals(l2) || (auto2 && sp.getBoolean(Common.KEY_HAS_SIM2, false)
                     && sp.getString(Common.KEY_CARRIER2, "").contains("联通"))) mask |= 2;
+            boolean known = sp.getBoolean(Common.KEY_HAS_SIM1, false) || sp.getBoolean(Common.KEY_HAS_SIM2, false);
             if (mask == 0 && (auto1 || auto2)) {
-                // SystemUI 首装/清 prefs 时没有 CarrierSlots 的缓存，按真实订阅识别
+                // SystemUI 首装/清 prefs 时没有 CarrierSlots 的缓存，按真实订阅识别，别固定猜卡1
                 int s = slotOfUnicom(ctx);
                 if (s == 0 && auto1) mask |= 1;
                 else if (s == 1 && auto2) mask |= 2;
             }
-            // 识别不到就返回 0：不猜卡1（猜错会把联通数据写到别的运营商那行），
-            // 本次跳过卡槽写入，数据只留模块 prefs，等 CarrierSlots/订阅识别出来再推。
+            if (mask == 0 && auto1 && auto2 && !known) mask = 1;
             return mask;
-        } catch (Throwable t) { return 0; }
+        } catch (Throwable t) { return 1; }
     }
 
     /** 按活动订阅识别联通卡槽，供 SystemUI 侧没有缓存时兜底。 */
@@ -565,54 +491,16 @@ final class UnicomApi {
     }
 
     private static String segment(String json, String type) {
-        Matcher m = Pattern.compile("\"type\"\\s*:\\s*\"" + type + "\"").matcher(json);
-        if (!m.find()) return null;
-        int i = m.start();
-        Matcher next = Pattern.compile("\"type\"\\s*:\\s*\"").matcher(json);
-        int end = next.find(m.end()) ? next.start() : -1;
+        int i = json.indexOf("\"type\":\"" + type + "\"");
+        if (i < 0) return null;
+        int end = json.indexOf("\"type\":\"", i + 8);
         return end > 0 ? json.substring(i, end) : json.substring(i);
     }
 
-    /**
-     * 取 type=X 的条目里的 field。优先 JSONObject 递归找 {"type":"X",...} 对象，
-     * 字段顺序变化、number 是数字型还是字符串型都能解析；
-     * JSON 解析失败才退回放宽后的正则（容忍空格与数字型）。
-     */
     private static String item(String json, String type, String field) {
-        try {
-            org.json.JSONObject hit = findTyped(new org.json.JSONObject(json), type);
-            if (hit != null && hit.has(field) && !hit.isNull(field)) {
-                String v = hit.optString(field, "");
-                return v.isEmpty() ? null : v;
-            }
-            if (hit != null) return null;   // 条目在但没这个字段，别去别处乱抓
-        } catch (Throwable ignored) {
-        }
         String seg = segment(json, type);
         if (seg == null) return null;
-        String v = match(seg, "\"" + field + "\"\\s*:\\s*\"([^\"]+)\"");
-        if (v == null) v = match(seg, "\"" + field + "\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
-        return v;
-    }
-
-    /** 深度优先找 type 字段等于目标值的对象（响应是 data 里嵌条目数组）。 */
-    private static org.json.JSONObject findTyped(Object node, String type) {
-        if (node instanceof org.json.JSONObject) {
-            org.json.JSONObject o = (org.json.JSONObject) node;
-            if (type.equals(o.optString("type", ""))) return o;
-            java.util.Iterator<String> keys = o.keys();
-            while (keys.hasNext()) {
-                org.json.JSONObject hit = findTyped(o.opt(keys.next()), type);
-                if (hit != null) return hit;
-            }
-        } else if (node instanceof org.json.JSONArray) {
-            org.json.JSONArray a = (org.json.JSONArray) node;
-            for (int i = 0; i < a.length(); i++) {
-                org.json.JSONObject hit = findTyped(a.opt(i), type);
-                if (hit != null) return hit;
-            }
-        }
-        return null;
+        return match(seg, "\"" + field + "\":\"([^\"]+)\"");
     }
 
     private static String match(String s, String re) {
@@ -620,26 +508,16 @@ final class UnicomApi {
         return m.find() ? m.group(1) : null;
     }
 
-    /**
-     * 读完整响应（上限 MAX_RESP，gzip 解压后同样计）。超限抛 IOException 中断，
-     * 不再无上限读入内存；in 为 null 返回 null。流在本方法内关闭，
-     * 连接由调用方 finally 里 disconnect。
-     */
-    private static String readAll(InputStream in) throws IOException {
+    private static String readAll(InputStream in) {
         if (in == null) return null;
         try {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
-            int total = 0;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > MAX_RESP) {
-                    throw new IOException("response too large > " + MAX_RESP + " bytes");
-                }
-                bos.write(buf, 0, n);
-            }
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
             return new String(bos.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return null;
         } finally {
             try { in.close(); } catch (Throwable ignored) { }
         }

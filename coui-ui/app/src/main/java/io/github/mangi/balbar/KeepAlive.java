@@ -15,6 +15,9 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+
 /**
  * 保活用的前台服务：给 balbar 一个前台进程身份，避免被 vivo 冻结/低内存杀掉；
  * 同时常驻通知里显示默认数据卡信息（剩余/话费），不再包含「联网卡」字样与槽位标签。
@@ -181,8 +184,14 @@ public class KeepAlive extends Service {
             String cmd = "v=$(settings get global multi_sim_data_call); "
                     + "content query --uri content://telephony/siminfo 2>/dev/null "
                     + "| grep \"_id=$v,\" | grep -o \"sim_id=[0-9-]*\" | head -1 | cut -d= -f2";
-            String l = Su.exec(cmd, 5000).firstLine();
-            if (!l.isEmpty()) slot = Integer.parseInt(l);
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", cmd});
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String l = r.readLine();
+            try { p.waitFor(); } catch (Throwable ignored) {}
+            if (l != null) {
+                l = l.trim();
+                if (!l.isEmpty()) slot = Integer.parseInt(l);
+            }
         } catch (Throwable ignored) {
         }
         if (slot >= 0) sp.edit().putInt("data_slot2", slot).putLong("data_slot2_ts", now).apply();

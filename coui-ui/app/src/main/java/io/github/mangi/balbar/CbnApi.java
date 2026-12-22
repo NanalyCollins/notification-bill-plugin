@@ -5,8 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -21,7 +19,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Cipher;
 
@@ -42,10 +39,6 @@ final class CbnApi {
     private static android.os.Handler sHandler;
     private static boolean sRunning;
     private static Runnable sTick;
-    /** single-flight：在飞时重复触发直接跳过，避免并发 sync 互相覆盖 prefs。 */
-    private static final AtomicBoolean sInFlight = new AtomicBoolean(false);
-    /** 响应体硬上限，防异常/被劫持响应把 SystemUI 内存打满。 */
-    private static final int MAX_RESP = 2 * 1024 * 1024;
 
     private CbnApi() {}
 
@@ -81,35 +74,17 @@ final class CbnApi {
                 }
                 final Runnable self = this;
                 new Thread(new Runnable() { @Override public void run() {
-                    int st = 0;
-                    try { st = syncStatus(ctx); } catch (Throwable ignored) {}
+                    boolean ok = false;
+                    try { ok = sync(ctx); } catch (Throwable ignored) {}
                     long delay = intervalMs(ctx);
-                    if (st < 0) {
-                        // 已有 sync 在飞：不算失败、不计退避，1 分钟后再看
-                        delay = Math.min(delay, 60 * 1000L);
-                    } else if (st == 0) {
-                        // 连续失败指数退避（5→10→20→30 分钟封顶，对齐移动 CmccWeb），
-                        // session 过期时不再每 5 分钟无限重试。计数持久化，重启不归零。
-                        int fail = 1;
-                        try {
-                            SharedPreferences spf = prefs(ctx);
-                            fail = spf.getInt("cbn_fail_n", 0) + 1;
-                            spf.edit().putInt("cbn_fail_n", fail).apply();
-                        } catch (Throwable ignored) {}
-                        long backoff = 5L * 60 * 1000L * (1L << Math.min(fail - 1, 3));
-                        delay = Math.min(delay, Math.min(backoff, 30L * 60 * 1000L));
-                    } else {
-                        try { prefs(ctx).edit().putInt("cbn_fail_n", 0).apply(); }
-                        catch (Throwable ignored) {}
-                    }
+                    // 失败（网络/超时）5 分钟后再试，别等一整个周期
+                    if (!ok) delay = Math.min(delay, 5 * 60 * 1000L);
                     if (sTick == self) sHandler.postDelayed(self, delay);
                 }}, "balbar-cbn").start();
             }
         };
         sTick = tick;
-        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，广电 4 秒）。
-        // 后续仍走 tick 内的 interval/退避排程，不受影响。
-        sHandler.postDelayed(tick, 4000L);
+        sHandler.postDelayed(tick, intervalMs(ctx));
     }
 
     static void restart(final Context ctx) {
@@ -211,52 +186,6 @@ final class CbnApi {
         return s.substring(i, j).trim();
     }
 
-    /**
-     * 在目标对象范围内取值：先 JSONObject 递归找同时含 anchorKeys 的对象，
-     * 只从那个对象里读 key，避免 jsonStr 抓到全文第一个同名键（嵌套里同名键串值）。
-     * JSON 解析失败或找不到锚点对象时退回 jsonStr 全文匹配（保持旧行为兜底）。
-     */
-    private static org.json.JSONObject scopedObj(String s, String... anchorKeys) {
-        try {
-            return findObj(new org.json.JSONObject(s), anchorKeys);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static org.json.JSONObject findObj(Object node, String... anchorKeys) {
-        if (node instanceof org.json.JSONObject) {
-            org.json.JSONObject o = (org.json.JSONObject) node;
-            boolean all = true;
-            for (String k : anchorKeys) if (!o.has(k) || o.isNull(k)) { all = false; break; }
-            if (all) return o;
-            Iterator<String> keys = o.keys();
-            while (keys.hasNext()) {
-                org.json.JSONObject hit = findObj(o.opt(keys.next()), anchorKeys);
-                if (hit != null) return hit;
-            }
-        } else if (node instanceof org.json.JSONArray) {
-            org.json.JSONArray a = (org.json.JSONArray) node;
-            for (int i = 0; i < a.length(); i++) {
-                org.json.JSONObject hit = findObj(a.opt(i), anchorKeys);
-                if (hit != null) return hit;
-            }
-        }
-        return null;
-    }
-
-    private static String objStr(org.json.JSONObject o, String key) {
-        if (o == null || !o.has(key) || o.isNull(key)) return null;
-        String v = o.optString(key, "");
-        return v.isEmpty() ? null : v;
-    }
-
-    private static String scopedStr(String s, String key, String... anchorKeys) {
-        org.json.JSONObject o = scopedObj(s, anchorKeys);
-        if (o != null) return objStr(o, key);
-        return jsonStr(s, key);
-    }
-
     private static String post(String path, Map<String, Object> params, String session) throws Exception {
         Map<String, Object> p = new TreeMap<String, Object>(params);
         p.put("timestamp", String.valueOf(System.currentTimeMillis()));
@@ -292,43 +221,16 @@ final class CbnApi {
         c.setRequestProperty("Access", access);
         if (session != null && !session.isEmpty()) c.setRequestProperty("Session", session);
         c.setRequestProperty("User-Agent", "Mozilla/5.0 MicroMessenger/8.0.50 miniProgram");
-        try {
-            OutputStream os = c.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.close();
-            int code = c.getResponseCode();
-            // HTTP>=400 读 errorStream 保留错误体（旧写法 getInputStream 直接抛、错误信息丢失）
-            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            String resp = readLimited(in);
-            if (code >= 400) {
-                String head = resp.length() > 500 ? resp.substring(0, 500) : resp;
-                throw new IOException("HTTP " + code + ": " + head);
-            }
-            return resp;
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    /** 读完整响应（上限 MAX_RESP），超限抛 IOException 中断；流在本方法内关闭。 */
-    private static String readLimited(InputStream in) throws IOException {
-        if (in == null) return "";
-        try {
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            int total = 0;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > MAX_RESP) {
-                    throw new IOException("response too large > " + MAX_RESP + " bytes");
-                }
-                bo.write(buf, 0, n);
-            }
-            return bo.toString("UTF-8");
-        } finally {
-            try { in.close(); } catch (Throwable ignored) {}
-        }
+        OutputStream os = c.getOutputStream();
+        os.write(body.getBytes("UTF-8"));
+        os.close();
+        InputStream in = c.getInputStream();
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
     }
 
     private static String URLEncoderCompat(String s) throws Exception {
@@ -353,7 +255,7 @@ final class CbnApi {
             p.put("channelId", CHANNEL);
             p.put("type", "1");
             String r = post("/login/getVerifyCode", p, null);
-            Log.i(TAG, "sendCode status=" + jsonStr(r, "status") + " len=" + r.length());
+            Log.i(TAG, "sendCode " + r);
             return r.contains("\"status\":\"000000\"");
         } catch (Throwable t) {
             Log.w(TAG, "sendCode fail", t);
@@ -370,9 +272,8 @@ final class CbnApi {
             p.put("loginType", "1");
             p.put("channelType", "1");
             String r = post("/login/gwLogin", p, null);
-            String sid = scopedStr(r, "sessionId", "sessionId");
-            Log.i(TAG, "login status=" + jsonStr(r, "status")
-                    + " sidLen=" + (sid == null ? 0 : sid.length()));
+            String sid = jsonStr(r, "sessionId");
+            Log.i(TAG, "login status=" + jsonStr(r, "status") + " sid=" + sid);
             if (sid == null || sid.isEmpty()) return false;
             prefs(ctx).edit().putString(Common.KEY_CBN_SESSION, sid).putString(Common.KEY_CBN_PHONE, phone).apply();
             pushSessionToSystemUi(ctx);
@@ -476,28 +377,7 @@ final class CbnApi {
         return -1;
     }
 
-    /** 成功返回 true；已有 sync 在飞时直接跳过并返回 false。 */
     static boolean sync(Context ctx) {
-        return syncStatus(ctx) == 1;
-    }
-
-    /**
-     * single-flight 入口：1=成功，0=失败，-1=已有 sync 在飞被跳过。
-     * sync 内部只调 fetchPkgs、不递归调 sync，不会自锁。
-     */
-    static int syncStatus(Context ctx) {
-        if (!sInFlight.compareAndSet(false, true)) {
-            Log.i(TAG, "sync already in flight, skip");
-            return -1;
-        }
-        try {
-            return syncInternal(ctx) ? 1 : 0;
-        } finally {
-            sInFlight.set(false);
-        }
-    }
-
-    private static boolean syncInternal(Context ctx) {
         SharedPreferences sp = prefs(ctx);
         String sid = sp.getString(Common.KEY_CBN_SESSION, "");
         if (sid == null || sid.isEmpty()) {
@@ -509,23 +389,19 @@ final class CbnApi {
             p.put("channelId", CHANNEL);
             p.put("sessionId", sid);
             String r = post("/busi/qryUserInfo", p, sid);
-            // 只在含 finBalance 的目标对象里取值，别抓全文第一个同名键（flow/voice 等嵌套同名会串）
-            org.json.JSONObject qo = scopedObj(r, "finBalance", "flow");
-            if (qo == null) qo = scopedObj(r, "finBalance");
-            String bal = qo != null ? objStr(qo, "finBalance") : jsonStr(r, "finBalance");
-            String flow = qo != null ? objStr(qo, "flow") : jsonStr(r, "flow");
-            String pack = qo != null ? objStr(qo, "packName") : jsonStr(r, "packName");
+            String bal = jsonStr(r, "finBalance");
+            String flow = jsonStr(r, "flow");
+            String pack = jsonStr(r, "packName");
             if (bal == null || flow == null) {
                 sp.edit().putBoolean(Common.KEY_CBN_OK, false).apply();
-                Log.w(TAG, "qry no data bal=" + (bal != null) + " flow=" + (flow != null)
-                        + " len=" + (r == null ? 0 : r.length()));
+                Log.w(TAG, "qry no data: " + (r == null ? "" : r.substring(0, Math.min(200, r.length()))));
                 return false;
             }
             double gb = Double.parseDouble(flow) / 1048576.0;   // KB -> GB
             String rem = String.format(java.util.Locale.US, "%.2fGB", gb);
-            String all = qo != null ? objStr(qo, "flowAll") : jsonStr(r, "flowAll");
-            String used = qo != null ? objStr(qo, "flowUserd") : jsonStr(r, "flowUserd");
-            String voice = qo != null ? objStr(qo, "voice") : jsonStr(r, "voice");
+            String all = jsonStr(r, "flowAll");
+            String used = jsonStr(r, "flowUserd");
+            String voice = jsonStr(r, "voice");
             String usedTxt = "", totalTxt = "", pctTxt = "";
             try {
                 if (all != null && used != null) {

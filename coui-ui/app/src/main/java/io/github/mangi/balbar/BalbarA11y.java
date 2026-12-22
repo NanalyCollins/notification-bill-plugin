@@ -57,49 +57,11 @@ public class BalbarA11y extends AccessibilityService {
             "([0-9]{1,7}(?:\\.[0-9]{1,3})?)\\s*\\|\\s*(TB|GB|MB|KB)\\s*\\|\\s*通用流量",
             Pattern.CASE_INSENSITIVE);
 
-    /** 整屏文本调试日志开关（prefs，默认关）：关时只打包名/长度等元信息，不落 a11y.log。 */
-    static final String KEY_DEBUG_A11Y_LOG = "debug_a11y_log";
-    private static final int MAX_NODES = 500;
-    /** a11y.log 文件 IO 专用单线程，避免在无障碍回调（主线程）里写文件。 */
-    private static final java.util.concurrent.ExecutorService sLogExec =
-            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
-                @Override
-                public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "balbar-a11y-log");
-                    t.setDaemon(true);
-                    return t;
-                }
-            });
-
     private long lastScan;
-
-    private boolean debugLog() {
-        try {
-            return getSharedPreferences(Common.PREFS, MODE_PRIVATE)
-                    .getBoolean(KEY_DEBUG_A11Y_LOG, false);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        // 能连上说明用户已开启：记为「希望开启」，A11yKeeper 才可保活写回
-        try {
-            getSharedPreferences(Common.PREFS, MODE_PRIVATE).edit()
-                    .putBoolean(A11yKeeper.KEY_A11Y_WANTED, true)
-                    .putBoolean(A11yKeeper.KEY_A11Y_LAST_PRESENT, true).apply();
-        } catch (Throwable ignored) {
-        }
-        if (!debugLog()) {
-            // 调试开关关时清掉历史 a11y.log（旧版本可能已写入整屏文本，含手机号/姓名）
-            try {
-                new java.io.File(getFilesDir(), "a11y.log").delete();
-                new java.io.File(getFilesDir(), "a11y.log.old").delete();
-            } catch (Throwable ignored) {
-            }
-        }
         log("service connected");
         // 无障碍服务被系统绑定即启动 60s 调度（不依赖 KeepAlive 是否已起来）
         try {
@@ -120,25 +82,17 @@ public class BalbarA11y extends AccessibilityService {
             if (now - lastScan < 2000) return;   // 防抖
             lastScan = now;
             StringBuilder sb = new StringBuilder();
-            int[] budget = new int[]{MAX_NODES};
             boolean hit = false;
             try {
                 java.util.List<android.view.accessibility.AccessibilityWindowInfo> wins = getWindows();
                 if (wins != null) {
                     for (android.view.accessibility.AccessibilityWindowInfo w : wins) {
-                        if (w == null) continue;
-                        AccessibilityNodeInfo r = null;
-                        try {
-                            r = w.getRoot();
-                            if (r == null) continue;
-                            CharSequence rp = r.getPackageName();
-                            if (rp != null && pkg.equals(rp.toString())) {
-                                collect(r, sb, 0, budget);
-                                hit = true;
-                            }
-                        } finally {
-                            recycleQuietly(r);
-                            recycleQuietly(w);
+                        AccessibilityNodeInfo r = w == null ? null : w.getRoot();
+                        if (r == null) continue;
+                        CharSequence rp = r.getPackageName();
+                        if (rp != null && pkg.equals(rp.toString())) {
+                            collect(r, sb, 0);
+                            hit = true;
                         }
                     }
                 }
@@ -147,13 +101,9 @@ public class BalbarA11y extends AccessibilityService {
             if (!hit) {
                 AccessibilityNodeInfo root = getRootInActiveWindow();
                 if (root == null) return;
-                try {
-                    CharSequence rootPkg = root.getPackageName();
-                    if (rootPkg == null || !pkg.equals(rootPkg.toString())) return;
-                    collect(root, sb, 0, budget);
-                } finally {
-                    recycleQuietly(root);
-                }
+                CharSequence rootPkg = root.getPackageName();
+                if (rootPkg == null || !pkg.equals(rootPkg.toString())) return;
+                collect(root, sb, 0);
             }
             String text = sb.toString();
             log("scan " + pkg + " len=" + text.length());
@@ -163,22 +113,8 @@ public class BalbarA11y extends AccessibilityService {
         }
     }
 
-    /** API 33+ recycle 已废弃（无操作），低版本仍需释放；统一吞异常。 */
-    @SuppressWarnings("deprecation")
-    private static void recycleQuietly(AccessibilityNodeInfo n) {
-        if (n == null) return;
-        try { n.recycle(); } catch (Throwable ignored) {}
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void recycleQuietly(android.view.accessibility.AccessibilityWindowInfo w) {
-        if (w == null) return;
-        try { w.recycle(); } catch (Throwable ignored) {}
-    }
-
-    /** 遍历收集文本；budget 为剩余节点数上限，子节点用完即 recycle（node 本身由调用方释放）。 */
-    private void collect(AccessibilityNodeInfo node, StringBuilder sb, int depth, int[] budget) {
-        if (node == null || depth > 25 || sb.length() > 4000 || budget[0]-- <= 0) return;
+    private void collect(AccessibilityNodeInfo node, StringBuilder sb, int depth) {
+        if (node == null || depth > 25 || sb.length() > 4000) return;
         CharSequence t = node.getText();
         if (t != null && t.length() > 0) sb.append(t).append('\n');
         CharSequence d = node.getContentDescription();
@@ -186,12 +122,7 @@ public class BalbarA11y extends AccessibilityService {
         int n = node.getChildCount();
         for (int i = 0; i < n; i++) {
             AccessibilityNodeInfo c = node.getChild(i);
-            if (c == null) continue;
-            try {
-                collect(c, sb, depth + 1, budget);
-            } finally {
-                recycleQuietly(c);
-            }
+            if (c != null) collect(c, sb, depth + 1);
         }
     }
 
@@ -257,14 +188,10 @@ public class BalbarA11y extends AccessibilityService {
             push();
             if (!UNICOM.equals(pkg)) closeApp(pkg);
         }
-        // 整屏全文只在调试开关开时打（可能含手机号/姓名）；关时只留元信息
-        if (debugLog()) {
-            String flat = text.replace('\n', '|');
-            if (flat.length() > 700) flat = flat.substring(0, 700);
-            log((logLine.length() > 0 ? "text=" : "no match; text=") + flat);
-        } else if (logLine.length() == 0) {
-            log("no match " + pkg + " len=" + text.length());
-        }
+        // 无论是否匹配都打一份全文（截断），方便按实际文案调规则
+        String flat = text.replace('\n', '|');
+        if (flat.length() > 700) flat = flat.substring(0, 700);
+        log((logLine.length() > 0 ? "text=" : "no match; text=") + flat);
     }
 
     /** 营业厅 App -> 运营商显示名（用于设置页标注「卡1 · 中国联通」）。 */
@@ -376,49 +303,23 @@ public class BalbarA11y extends AccessibilityService {
         if (v != null && !v.isEmpty()) i.putExtra(key, v);
     }
 
-    private void log(final String s) {
+    private void log(String s) {
         android.util.Log.i("BalBarA11y", s);
-        // 持久化 a11y.log 同样受调试开关控制（默认关）；文件 IO 挪到后台单线程
-        if (!debugLog()) return;
         try {
-            sLogExec.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        java.io.File dir = getFilesDir();
-                        java.io.File f = new java.io.File(dir, "a11y.log");
-                        // 日志有上限：超过 256KB 轮转一份 a11y.log.old，只保留最近两份
-                        if (f.exists() && f.length() > 256 * 1024) {
-                            java.io.File old = new java.io.File(dir, "a11y.log.old");
-                            if (old.exists()) old.delete();
-                            f.renameTo(old);
-                        }
-                        java.io.FileWriter w = new java.io.FileWriter(f, true);
-                        w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss")
-                                .format(new java.util.Date()) + " " + s + "\n");
-                        w.close();
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        } catch (Throwable ignored) {
-        }
-    }
-
-    @Override
-    public boolean onUnbind(Intent intent) {
-        // 被解绑且已不在 enabled 列表 = 用户在系统设置手动关闭：清「希望开启」，保活不再写回。
-        // 仍在列表的解绑（系统/ROM 异常）保留标记，靠 A11yKeeper 校准自愈。
-        try {
-            if (!A11yKeeper.isListed(this)) {
-                getSharedPreferences(Common.PREFS, MODE_PRIVATE).edit()
-                        .putBoolean(A11yKeeper.KEY_A11Y_WANTED, false)
-                        .putBoolean(A11yKeeper.KEY_A11Y_LAST_PRESENT, false).apply();
-                log("unbound and not listed: respect user disable");
+            java.io.File dir = getFilesDir();
+            java.io.File f = new java.io.File(dir, "a11y.log");
+            // 日志有上限：超过 256KB 轮转一份 a11y.log.old，只保留最近两份
+            if (f.exists() && f.length() > 256 * 1024) {
+                java.io.File old = new java.io.File(dir, "a11y.log.old");
+                if (old.exists()) old.delete();
+                f.renameTo(old);
             }
+            java.io.FileWriter w = new java.io.FileWriter(f, true);
+            w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss")
+                    .format(new java.util.Date()) + " " + s + "\n");
+            w.close();
         } catch (Throwable ignored) {
         }
-        return super.onUnbind(intent);
     }
 
     @Override

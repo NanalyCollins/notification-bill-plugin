@@ -181,173 +181,37 @@ final class Common {
     private Common() {
     }
 
-    // ---- prefs 类型安全读写 ----
-    // DATA_KEYS 的规范类型：api_ok/cbn_ok/cmcc_ok 是 Boolean，其余（含 *_last
-    // 时间戳、余额、流量）全是 String。旧版 JSON 合并把 Number 一律 putLong、
-    // JSONObject.NULL 写成字符串 "null"，之后 getString/getBoolean 抛
-    // ClassCastException 被各处 catch-ignored 吞掉，表现为同步无声失效；
-    // 且漂移值经 getAll 再进 JSON 会在两端互相传染。下面这组助手负责：
-    // 写入时按规范类型落盘（顺带治愈已漂移的值），读取时容忍任意旧类型。
-
-    /** DATA_KEYS 里规范类型为 Boolean 的键。 */
-    static boolean isBoolDataKey(String k) {
-        return KEY_API_OK.equals(k) || KEY_CBN_OK.equals(k) || KEY_CMCC_OK.equals(k);
-    }
-
-    /** 旧版把 JSONObject.NULL 写成的字符串 "null"，在数据键上视为无值。 */
-    private static boolean isNullString(Object v) {
-        return v instanceof String && "null".equals(((String) v).trim());
-    }
-
-    /** Number 转规范字符串：整数不带小数点，小数不截断、不丢精度（不用 Float）。 */
-    private static String numberString(Number n) {
-        if (n instanceof Double || n instanceof Float) {
-            double d = n.doubleValue();
-            if (Double.isNaN(d) || Double.isInfinite(d)) return String.valueOf(d);
-            return java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
-        }
-        return String.valueOf(n.longValue());
-    }
-
-    /**
-     * 把一个 JSON 数据值按 DATA_KEYS 规范类型写入 prefs，返回规范化后的值
-     * （String/Boolean；无值返回 null 且已 remove 该键，清除旧漂移残留）。
-     */
-    static Object putDataValue(android.content.SharedPreferences.Editor ed, String k, Object v) {
-        if (v == null || v == org.json.JSONObject.NULL || isNullString(v)) {
-            ed.remove(k);
-            return null;
-        }
-        if (isBoolDataKey(k)) {
-            Boolean b = toBoolean(v);
-            if (b == null) {
-                ed.remove(k);
-                return null;
-            }
-            ed.putBoolean(k, b);
-            return b;
-        }
-        String s = v instanceof Number ? numberString((Number) v) : String.valueOf(v);
-        ed.putString(k, s);
-        return s;
-    }
-
-    private static Boolean toBoolean(Object v) {
-        if (v instanceof Boolean) return (Boolean) v;
-        if (v instanceof Number) return ((Number) v).doubleValue() != 0;
-        if (v instanceof String) {
-            String s = ((String) v).trim();
-            if ("true".equalsIgnoreCase(s) || "1".equals(s)) return Boolean.TRUE;
-            if ("false".equalsIgnoreCase(s) || "0".equals(s)) return Boolean.FALSE;
-        }
-        return null;
-    }
-
-    /** 容错读 String：旧 Long/Float/Boolean 转字符串；数据键的 "null" 视为无值。 */
-    static String prefString(android.content.SharedPreferences sp, String k, String def) {
-        Object v = sp.getAll().get(k);
-        if (v == null) return def;
-        if (v instanceof String) {
-            return isNullString(v) && isDataKey(k) ? def : (String) v;
-        }
-        if (v instanceof Number) return numberString((Number) v);
-        return String.valueOf(v);
-    }
-
-    /** 容错读 Boolean：旧 String "true"/"false"、Number 非零都认；"null" 用默认值。 */
-    static boolean prefBoolean(android.content.SharedPreferences sp, String k, boolean def) {
-        Object v = sp.getAll().get(k);
-        if (v == null || isNullString(v)) return def;
-        Boolean b = toBoolean(v);
-        return b == null ? def : b;
-    }
-
-    /** 容错读 Int：旧 Long 截断到 Int、数字字符串解析；解析不了用默认值。 */
-    static int prefInt(android.content.SharedPreferences sp, String k, int def) {
-        Object v = sp.getAll().get(k);
-        if (v instanceof Number) return ((Number) v).intValue();
-        if (v instanceof String && !isNullString(v)) {
-            try {
-                return Integer.parseInt(((String) v).trim());
-            } catch (Throwable ignored) {
-            }
-        }
-        return def;
-    }
-
-    /** 容错读 Long（时间戳）：规范是数字字符串，旧 Long/Double 也认。 */
-    static long prefLong(android.content.SharedPreferences sp, String k, long def) {
-        Object v = sp.getAll().get(k);
-        if (v instanceof Number) return ((Number) v).longValue();
-        if (v instanceof String && !isNullString(v)) {
-            try {
-                return Long.parseLong(((String) v).trim());
-            } catch (Throwable ignored) {
-            }
-        }
-        return def;
-    }
-
-    private static boolean isDataKey(String k) {
-        for (String d : DATA_KEYS) if (d.equals(k)) return true;
-        return false;
-    }
-
-    /**
-     * 组装 DATA_KEYS 的同步 JSON：发送前先按规范类型规范化，
-     * 已漂移的 Long/"null" 在源头治愈，不再传染给对端。
-     */
-    private static org.json.JSONObject dataJson(android.content.SharedPreferences sp)
-            throws org.json.JSONException {
-        org.json.JSONObject o = new org.json.JSONObject();
-        java.util.Map<String, ?> all = sp.getAll();
-        for (String k : DATA_KEYS) {
-            if (!all.containsKey(k)) continue;
-            Object v = all.get(k);
-            if (v == null || isNullString(v)) continue;
-            if (isBoolDataKey(k)) {
-                Boolean b = toBoolean(v);
-                if (b != null) o.put(k, b.booleanValue());
-            } else if (v instanceof Number) {
-                o.put(k, numberString((Number) v));
-            } else {
-                o.put(k, String.valueOf(v));
-            }
-        }
-        return o;
-    }
-
     /** App -> SystemUI：全量配置（启动、改设置、改选卡、改间隔都调它）。 */
     static void pushConfig(android.content.Context ctx) {
         try {
             android.content.SharedPreferences sp =
                     ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
             android.content.Intent i = new android.content.Intent(ACTION_PUSH).setPackage(SYSTEMUI);
-            i.putExtra(EXTRA_AUTO_ON, prefBoolean(sp, KEY_AUTO_ON, true));
-            i.putExtra(EXTRA_SLOT1_LOGIN, prefString(sp, KEY_SLOT1_LOGIN, ""));
-            i.putExtra(EXTRA_SLOT2_LOGIN, prefString(sp, KEY_SLOT2_LOGIN, ""));
-            i.putExtra(EXTRA_API_INTERVAL1, prefInt(sp, KEY_API_INTERVAL1,
-                    prefInt(sp, KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
-            i.putExtra(EXTRA_API_INTERVAL2, prefInt(sp, KEY_API_INTERVAL2,
-                    prefInt(sp, KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
-            i.putExtra(EXTRA_ENABLED, prefBoolean(sp, KEY_ENABLED, true));
-            i.putExtra(EXTRA_PREFIX, prefString(sp, KEY_PREFIX, DEFAULT_PREFIX));
-            i.putExtra(EXTRA_SUFFIX, prefString(sp, KEY_SUFFIX, DEFAULT_SUFFIX));
-            i.putExtra(EXTRA_FLOW_PREFIX, prefString(sp, KEY_FLOW_PREFIX, DEFAULT_FLOW_PREFIX));
-            i.putExtra(EXTRA_FLOW_SUFFIX, prefString(sp, KEY_FLOW_SUFFIX, DEFAULT_FLOW_SUFFIX));
-            i.putExtra(EXTRA_SHOW1, prefBoolean(sp, KEY_SHOW1, true));
-            i.putExtra(EXTRA_SHOW2, prefBoolean(sp, KEY_SHOW2, true));
+            i.putExtra(EXTRA_AUTO_ON, sp.getBoolean(KEY_AUTO_ON, true));
+            i.putExtra(EXTRA_SLOT1_LOGIN, sp.getString(KEY_SLOT1_LOGIN, ""));
+            i.putExtra(EXTRA_SLOT2_LOGIN, sp.getString(KEY_SLOT2_LOGIN, ""));
+            i.putExtra(EXTRA_API_INTERVAL1, sp.getInt(KEY_API_INTERVAL1,
+                    sp.getInt(KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
+            i.putExtra(EXTRA_API_INTERVAL2, sp.getInt(KEY_API_INTERVAL2,
+                    sp.getInt(KEY_API_INTERVAL, DEFAULT_API_INTERVAL)));
+            i.putExtra(EXTRA_ENABLED, sp.getBoolean(KEY_ENABLED, true));
+            i.putExtra(EXTRA_PREFIX, sp.getString(KEY_PREFIX, DEFAULT_PREFIX));
+            i.putExtra(EXTRA_SUFFIX, sp.getString(KEY_SUFFIX, DEFAULT_SUFFIX));
+            i.putExtra(EXTRA_FLOW_PREFIX, sp.getString(KEY_FLOW_PREFIX, DEFAULT_FLOW_PREFIX));
+            i.putExtra(EXTRA_FLOW_SUFFIX, sp.getString(KEY_FLOW_SUFFIX, DEFAULT_FLOW_SUFFIX));
+            i.putExtra(EXTRA_SHOW1, sp.getBoolean(KEY_SHOW1, true));
+            i.putExtra(EXTRA_SHOW2, sp.getBoolean(KEY_SHOW2, true));
             // SIM 布局：SystemUI 侧的 slotsOfUnicom/Cmcc/Cbn 自动识别读的是它自己的 prefs，不推就永远是旧值
-            i.putExtra(EXTRA_HAS_SIM1, prefBoolean(sp, KEY_HAS_SIM1, false));
-            i.putExtra(EXTRA_HAS_SIM2, prefBoolean(sp, KEY_HAS_SIM2, false));
-            i.putExtra(EXTRA_CARRIER1, prefString(sp, KEY_CARRIER1, ""));
-            i.putExtra(EXTRA_CARRIER2, prefString(sp, KEY_CARRIER2, ""));
+            i.putExtra(EXTRA_HAS_SIM1, sp.getBoolean(KEY_HAS_SIM1, false));
+            i.putExtra(EXTRA_HAS_SIM2, sp.getBoolean(KEY_HAS_SIM2, false));
+            i.putExtra(EXTRA_CARRIER1, sp.getString(KEY_CARRIER1, ""));
+            i.putExtra(EXTRA_CARRIER2, sp.getString(KEY_CARRIER2, ""));
             // 三家登录态一并带全：SystemUI 侧 prefs 丢过/首装没收到单推广播时，每次全量配置都能自愈
-            i.putExtra(EXTRA_API_COOKIE, prefString(sp, KEY_API_COOKIE, ""));
-            i.putExtra(EXTRA_API_ON, prefBoolean(sp, KEY_API_ON, true));
-            i.putExtra(EXTRA_API_APPID, prefString(sp, KEY_API_APPID, ""));
-            i.putExtra(EXTRA_CMCC_COOKIE, prefString(sp, KEY_CMCC_COOKIE, ""));
-            i.putExtra(EXTRA_CBN_SESSION, prefString(sp, KEY_CBN_SESSION, ""));
+            i.putExtra(EXTRA_API_COOKIE, sp.getString(KEY_API_COOKIE, ""));
+            i.putExtra(EXTRA_API_ON, sp.getBoolean(KEY_API_ON, true));
+            i.putExtra(EXTRA_API_APPID, sp.getString(KEY_API_APPID, ""));
+            i.putExtra(EXTRA_CMCC_COOKIE, sp.getString(KEY_CMCC_COOKIE, ""));
+            i.putExtra(EXTRA_CBN_SESSION, sp.getString(KEY_CBN_SESSION, ""));
             ctx.sendBroadcast(i);
         } catch (Throwable ignored) {
         }
@@ -391,7 +255,13 @@ final class Common {
         try {
             android.content.SharedPreferences sp =
                     ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
-            org.json.JSONObject o = dataJson(sp);
+            org.json.JSONObject o = new org.json.JSONObject();
+            java.util.Map<String, ?> all = sp.getAll();
+            for (String k : DATA_KEYS) {
+                if (!all.containsKey(k)) continue;
+                Object v = all.get(k);
+                if (v != null) o.put(k, v);
+            }
             android.content.Intent i = new android.content.Intent(ACTION_PUSH).setPackage(SYSTEMUI);
             i.putExtra(EXTRA_SYNC_JSON, o.toString());
             ctx.sendBroadcast(i);
@@ -406,7 +276,13 @@ final class Common {
         try {
             android.content.SharedPreferences sp =
                     ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
-            org.json.JSONObject o = dataJson(sp);
+            org.json.JSONObject o = new org.json.JSONObject();
+            java.util.Map<String, ?> all = sp.getAll();
+            for (String k : DATA_KEYS) {
+                if (!all.containsKey(k)) continue;
+                Object v = all.get(k);
+                if (v != null) o.put(k, v);
+            }
             json = o.toString();
         } catch (Throwable ignored) {
         }
@@ -436,10 +312,10 @@ final class Common {
         try {
             android.content.SharedPreferences sp =
                     ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
-            if ((mask & 1) == 0 && prefBoolean(sp, KEY_HAS_SIM1, false)
-                    && prefString(sp, KEY_CARRIER1, "").contains(carrierKeyword)) stale |= 1;
-            if ((mask & 2) == 0 && prefBoolean(sp, KEY_HAS_SIM2, false)
-                    && prefString(sp, KEY_CARRIER2, "").contains(carrierKeyword)) stale |= 2;
+            if ((mask & 1) == 0 && sp.getBoolean(KEY_HAS_SIM1, false)
+                    && sp.getString(KEY_CARRIER1, "").contains(carrierKeyword)) stale |= 1;
+            if ((mask & 2) == 0 && sp.getBoolean(KEY_HAS_SIM2, false)
+                    && sp.getString(KEY_CARRIER2, "").contains(carrierKeyword)) stale |= 2;
         } catch (Throwable ignored) {
         }
         return stale;

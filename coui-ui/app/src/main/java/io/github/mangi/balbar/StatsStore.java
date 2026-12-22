@@ -24,34 +24,25 @@ final class StatsStore {
         return c.getSharedPreferences(P, Context.MODE_PRIVATE);
     }
 
-    // 带可选符号/千分位/流量单位的数字，如「512MB」「201.15GB」「1,234.56 元」「-5元」
-    private static final java.util.regex.Pattern NUM = java.util.regex.Pattern.compile(
-            "([-+\\u2212\\uFF0D])?\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(TB|GB|MB|KB|T|G|M|K)?",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    /**
-     * 从「201.15GB」「512MB」「12.49 元」这类字符串里抽第一个数字，失败返回 -1。
-     * 带流量单位时统一换算为 GB（1024 进制，与移动 MB/1024 口径一致）；
-     * 无单位时原样返回（话费元）。支持负号与千分位逗号。
-     * 注意：-1 同时是失败哨兵，恰好 -1 元/-1GB 与解析失败不可区分，调用方按缺失处理。
-     */
+    /** 从「201.15GB」「12.49 元」这类字符串里抽数字，失败返回 -1。 */
     static double num(String s) {
         if (s == null) return -1;
-        java.util.regex.Matcher m = NUM.matcher(s);
-        if (!m.find()) return -1;
-        try {
-            double v = Double.parseDouble(m.group(2).replace(",", ""));
-            if (m.group(1) != null && !"+".equals(m.group(1))) v = -v;
-            String unit = m.group(3);
-            if (unit != null) {
-                switch (Character.toUpperCase(unit.charAt(0))) {
-                    case 'T': v *= 1024.0; break;
-                    case 'M': v /= 1024.0; break;
-                    case 'K': v /= 1024.0 * 1024.0; break;
-                    default: break;   // G：已是 GB
-                }
+        StringBuilder sb = new StringBuilder();
+        boolean dot = false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '0' && ch <= '9') {
+                sb.append(ch);
+            } else if ((ch == '.' || ch == '．') && !dot) {
+                sb.append('.');
+                dot = true;
+            } else if (sb.length() > 0) {
+                break;
             }
-            return v;
+        }
+        if (sb.length() == 0) return -1;
+        try {
+            return Double.parseDouble(sb.toString());
         } catch (Throwable t) {
             return -1;
         }
@@ -65,10 +56,7 @@ final class StatsStore {
         // SystemUI 进程不写统计：数据回传 App 后由 App 统一记录（否则写进 SystemUI 自己的 stats 文件，UI 读不到）
         if (Common.SYSTEMUI.equals(c.getPackageName())) return;
         if (carrier == null) return;
-        // remain 为 GB（>=0 有效）；fee 为元，-1 是缺失哨兵，其余负数是真实欠费，要记录
-        boolean remainOk = remain >= 0;
-        boolean feeOk = fee != -1;
-        if (!remainOk && !feeOk) return;
+        if (remain < 0 && fee < 0) return;
         try {
             Log.i("BalBarStats", "add " + carrier + " r=" + remain + " f=" + fee);
             JSONArray a = new JSONArray(sp(c).getString(K, "[]"));
@@ -76,8 +64,8 @@ final class StatsStore {
             JSONObject o = new JSONObject();
             o.put("t", now);
             o.put("c", carrier);
-            if (remainOk) o.put("r", round(remain));
-            if (feeOk) o.put("f", round(fee));
+            if (remain >= 0) o.put("r", round(remain));
+            if (fee >= 0) o.put("f", round(fee));
             int idx = -1;
             for (int i = a.length() - 1; i >= 0; i--) {
                 if (carrier.equals(a.getJSONObject(i).optString("c"))) {
@@ -89,13 +77,13 @@ final class StatsStore {
                 JSONObject last = a.getJSONObject(idx);
                 long dt = now - last.optLong("t");
                 boolean sameVal = true;
-                if (remainOk) sameVal = sameVal && (Math.abs(last.optDouble("r", Double.NaN) - round(remain)) < 0.001);
-                if (feeOk) sameVal = sameVal && (Math.abs(last.optDouble("f", Double.NaN) - round(fee)) < 0.001);
+                if (remain >= 0) sameVal = sameVal && (Math.abs(last.optDouble("r", Double.NaN) - round(remain)) < 0.001);
+                if (fee >= 0) sameVal = sameVal && (Math.abs(last.optDouble("f", Double.NaN) - round(fee)) < 0.001);
                 // 同一运营商：60 秒内、或数值没变 → 只更新那条的时间/值，不再追加（消除重复）
                 if (dt < 60000L || sameVal) {
                     last.put("t", now);
-                    if (remainOk) last.put("r", round(remain));
-                    if (feeOk) last.put("f", round(fee));
+                    if (remain >= 0) last.put("r", round(remain));
+                    if (fee >= 0) last.put("f", round(fee));
                     a.put(idx, last);
                     sp(c).edit().putString(K, a.toString()).apply();
                     return;
@@ -141,8 +129,8 @@ final class StatsStore {
                     + " c2=" + car2 + " r2=" + r2 + " b2=" + b2);
             double rr1 = num(r1), ff1 = num(b1);
             double rr2 = num(r2), ff2 = num(b2);
-            if (rr1 >= 0 || ff1 != -1) add(c, shortName(car1), rr1, ff1);
-            if (rr2 >= 0 || ff2 != -1) add(c, shortName(car2), rr2, ff2);
+            if (rr1 >= 0 || ff1 >= 0) add(c, shortName(car1), rr1, ff1);
+            if (rr2 >= 0 || ff2 >= 0) add(c, shortName(car2), rr2, ff2);
             try {
                 Notify.check(c);
             } catch (Throwable ignored) {

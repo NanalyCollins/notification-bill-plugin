@@ -79,10 +79,10 @@ final class Notify {
         if (carrier == null || carrier.isEmpty()) carrier = "卡" + slot;
         String tag = carrier + "（卡" + slot + "）";
 
-        // 话费 < 10（num 无单位原样返回元；-1 为解析失败哨兵，其余负数是欠费，同样提醒）
+        // 话费 < 10
         double fee = StatsStore.num(sp.getString(slot == 1 ? Common.KEY_BALANCE1 : Common.KEY_BALANCE2, ""));
         String feeKey = "alert_fee" + slot;
-        if (fee != -1 && fee < FEE_LOW) {
+        if (fee >= 0 && fee < FEE_LOW) {
             if (!sp.getBoolean(feeKey, false)) {
                 post(c, 1100 + slot, "话费余额不足", tag + " 话费仅剩 " + trim(fee) + " 元（低于 " + FEE_LOW + " 元），请及时充值。");
                 sp.edit().putBoolean(feeKey, true).apply();
@@ -91,9 +91,9 @@ final class Notify {
             if (sp.getBoolean(feeKey, false)) sp.edit().putBoolean(feeKey, false).apply();
         }
 
-        // 流量剩余（StatsStore.num 已把 MB/KB/TB 统一换算为 GB；-1 为解析失败）
+        // 流量剩余（绝对 GB）
         double remain = StatsStore.num(sp.getString(slot == 1 ? Common.KEY_REMAIN1 : Common.KEY_REMAIN2, ""));
-        if (remain == -1) return;
+        if (remain < 0) return;
         String gbKey = "alert_gb" + slot;
         int last = sp.getInt(gbKey, 99999);
         for (int t : TH) {

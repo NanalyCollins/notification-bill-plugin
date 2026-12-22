@@ -2,6 +2,10 @@ package io.github.collins.balbar;
 
 import android.util.Log;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.concurrent.TimeUnit;
+
 /**
  * 旋转锁定保护。
  *
@@ -23,30 +27,43 @@ final class Rot {
 
     /** 返回 {accelerometer_rotation, user_rotation}；失败返回 null。 */
     static String[] snapshot() {
-        Su.Result r = Su.exec(
-                "settings get system accelerometer_rotation; settings get system user_rotation",
-                4000);
-        if (r.timedOut || r.stdout.trim().isEmpty()) {
-            Log.w(TAG, "snapshot fail exit=" + r.exit + " timeout=" + r.timedOut);
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c",
+                    "settings get system accelerometer_rotation; settings get system user_rotation"});
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String a = r.readLine();
+            String u = r.readLine();
+            try {
+                p.waitFor(4, TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                try { p.destroy(); } catch (Throwable t2) {}
+            }
+            if (a == null) return null;
+            a = a.trim();
+            u = (u == null ? "0" : u.trim());
+            return new String[]{a, u};
+        } catch (Throwable t) {
+            Log.w(TAG, "snapshot fail", t);
             return null;
         }
-        String[] lines = r.stdout.trim().split("\\n");
-        String a = lines[0].trim();
-        String u = lines.length > 1 ? lines[1].trim() : "0";
-        return new String[]{a, u};
     }
 
     /** 若之前是锁定（accelerometer_rotation=0），恢复锁定；否则不动。 */
     static void restore(String[] snap) {
         if (snap == null || snap.length < 2) return;
         if (!"0".equals(snap[0])) return;   // 原来就是自动旋转，保持
-        String cmd = "settings put system user_rotation " + snap[1]
-                + "; settings put system accelerometer_rotation 0";
-        Su.Result r = Su.exec(cmd, 4000);
-        if (r.ok()) {
+        try {
+            String cmd = "settings put system user_rotation " + snap[1]
+                    + "; settings put system accelerometer_rotation 0";
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", cmd});
+            try {
+                p.waitFor(4, TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                try { p.destroy(); } catch (Throwable t2) {}
+            }
             Log.i(TAG, "rotation lock restored (user_rotation=" + snap[1] + ")");
-        } else {
-            Log.w(TAG, "restore fail exit=" + r.exit + " timeout=" + r.timedOut);
+        } catch (Throwable t) {
+            Log.w(TAG, "restore fail", t);
         }
     }
 }

@@ -5,13 +5,10 @@ import android.content.SharedPreferences;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
@@ -43,10 +40,6 @@ final class CmccWeb {
     private static android.os.Handler sHandler;
     private static boolean sRunning;
     private static Runnable sTick;
-    /** single-flight：在飞时重复触发直接跳过，避免并发 sync 竞态改 cmcc_fail_n / 互相覆盖 prefs。 */
-    private static final AtomicBoolean sInFlight = new AtomicBoolean(false);
-    /** 响应体硬上限，防异常/被劫持响应把 SystemUI 内存打满。 */
-    private static final int MAX_RESP = 2 * 1024 * 1024;
 
     private CmccWeb() {}
 
@@ -82,15 +75,9 @@ final class CmccWeb {
                 }
                 final Runnable self = this;
                 new Thread(new Runnable() { @Override public void run() {
-                    int st = 0;
-                    try { st = syncStatus(ctx); } catch (Throwable ignored) {}
-                    boolean ok = st == 1;
+                    boolean ok = false;
+                    try { ok = sync(ctx); } catch (Throwable ignored) {}
                     long delay = intervalMs(ctx);
-                    if (st < 0) {
-                        // 已有 sync 在飞：不算失败、不动 cmcc_fail_n，1 分钟后再看
-                        if (sTick == self) sHandler.postDelayed(self, Math.min(delay, 60 * 1000L));
-                        return;
-                    }
                     // 失败（网络/超时）5 分钟后再试，别等一整个周期；
                     // 连续失败逐步退避（5→10→20→30 分钟封顶），避免 cookie 过期时每 5 分钟反复拉起 App 续期
                     if (!ok) {
@@ -110,9 +97,7 @@ final class CmccWeb {
             }
         };
         sTick = tick;
-        // 首 tick 只等几秒：重启/首次后别等满一个间隔才同步（三家错开，移动 5 秒）。
-        // 后续仍走 tick 内的 interval/退避排程，不受影响。
-        sHandler.postDelayed(tick, 5000L);
+        sHandler.postDelayed(tick, intervalMs(ctx));
     }
 
     static void restart(final Context ctx) {
@@ -126,28 +111,13 @@ final class CmccWeb {
         try {
             SharedPreferences sp = prefs(ctx);
             String ck = clean(sp.getString(Common.KEY_CMCC_COOKIE, ""));
-            // cmcc_pushed 只存 Cookie 的 SHA-256，不再在 prefs 里多留一份完整登录态副本。
-            // 旧版本存的是完整 Cookie，与 hash 不等 → 升级后会多推一次，之后恢复只在变化时推。
-            String hash = sha256(ck);
-            if (hash.equals(sp.getString("cmcc_pushed", ""))) return;
+            if (ck.equals(sp.getString("cmcc_pushed", ""))) return;
             android.content.Intent i = new android.content.Intent(Common.ACTION_PUSH).setPackage(Common.SYSTEMUI);
             i.putExtra(Common.EXTRA_CMCC_COOKIE, ck);
             ctx.sendBroadcast(i);
-            sp.edit().putString("cmcc_pushed", hash).apply();
+            sp.edit().putString("cmcc_pushed", ck).apply();
             Log.i(TAG, "pushed cmcc cookie to SystemUI len=" + ck.length());
         } catch (Throwable t) { Log.w(TAG, "push cookie fail", t); }
-    }
-
-    private static String sha256(String s) {
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(s.getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
-            return sb.toString();
-        } catch (Throwable t) {
-            return "h" + s.hashCode();   // 理论上走不到；也别退回存完整 Cookie
-        }
     }
 
     static SharedPreferences prefs(Context c) {
@@ -191,7 +161,7 @@ final class CmccWeb {
         try {
             String h = req("GET", API_PAGE, null, null, cookie, null, null);
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("csrf\\s*=\\s*'([^']+)'").matcher(h);
-            if (m.find()) { Log.i(TAG, "csrf(bind) len=" + m.group(1).length()); return m.group(1); }
+            if (m.find()) { Log.i(TAG, "csrf(bind)=" + m.group(1)); return m.group(1); }
         } catch (Throwable t) { Log.w(TAG, "csrf bind", t); }
         return "";
     }
@@ -247,73 +217,35 @@ final class CmccWeb {
             c.setRequestProperty("Lrsbhbg8", LRSBH);
             c.setRequestProperty("e76ccba5165fa9b4966ad82a0088e520", randUuid());
         }
-        try {
-            if (body != null) {
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", ctype);
-                OutputStream os = c.getOutputStream();
-                os.write(body.getBytes("UTF-8"));
-                os.close();
-            }
-            int code = c.getResponseCode();
-            if (setCookieOut != null) {
-                java.util.Map<String, java.util.List<String>> hs = c.getHeaderFields();
-                for (java.util.Map.Entry<String, java.util.List<String>> e : hs.entrySet()) {
-                    if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie")) {
-                        for (String v : e.getValue()) setCookieOut.append(v).append(';');
-                    }
+        if (body != null) {
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", ctype);
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+        }
+        int code = c.getResponseCode();
+        if (setCookieOut != null) {
+            java.util.Map<String, java.util.List<String>> hs = c.getHeaderFields();
+            for (java.util.Map.Entry<String, java.util.List<String>> e : hs.entrySet()) {
+                if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie")) {
+                    for (String v : e.getValue()) setCookieOut.append(v).append(';');
                 }
             }
-            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            return readLimited(in);
-        } finally {
-            c.disconnect();
         }
-    }
-
-    /** 读完整响应（上限 MAX_RESP），超限抛 IOException 中断；流在本方法内关闭。 */
-    private static String readLimited(InputStream in) throws IOException {
-        if (in == null) return "";
-        try {
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        if (in != null) {
             byte[] buf = new byte[4096];
             int n;
-            int total = 0;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > MAX_RESP) {
-                    throw new IOException("response too large > " + MAX_RESP + " bytes");
-                }
-                bo.write(buf, 0, n);
-            }
-            return bo.toString("UTF-8");
-        } finally {
-            try { in.close(); } catch (Throwable ignored) {}
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
         }
+        return bo.toString("UTF-8");
     }
 
-    /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true；已有 sync 在飞时跳过并返回 false。 */
+    /** 拉取移动余量。成功写 prefs（cmcc_*），返回 true。 */
     static boolean sync(Context ctx) {
-        return syncStatus(ctx) == 1;
-    }
-
-    /**
-     * single-flight 入口：1=成功，0=失败，-1=已有 sync 在飞被跳过。
-     * sync 内部续期走 CmccWebView、不递归调 sync，不会自锁。
-     */
-    static int syncStatus(Context ctx) {
-        if (!sInFlight.compareAndSet(false, true)) {
-            Log.i(TAG, "sync already in flight, skip");
-            return -1;
-        }
-        try {
-            return syncInternal(ctx) ? 1 : 0;
-        } finally {
-            sInFlight.set(false);
-        }
-    }
-
-    private static boolean syncInternal(Context ctx) {
         try {
             final long t0 = System.currentTimeMillis();
             SharedPreferences sp = prefs(ctx);
@@ -354,23 +286,20 @@ final class CmccWeb {
                 try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
                 if (last < t0) {
                     prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
-                    Log.w(TAG, "empty dec (cookie 可能已过期); raw len=" + resp.length());
+                    Log.w(TAG, "empty dec (cookie 可能已过期); raw head=" + resp.substring(0, Math.min(60, resp.length())));
                 } else {
                     Log.i(TAG, "empty dec but 另一线程已成功续期，忽略本次失败");
                 }
                 return false;
             }
-            Log.i(TAG, "margin len=" + json.length());
+            Log.i(TAG, "margin=" + json.substring(0, Math.min(240, json.length())));
 
             String flow = "", total = "", used = "", pct = "", voice = "";
             try {
-                // 逐层判 null：旧写法 optJSONObject 链式调用任一层为 null 就 NPE 被吞，
-                // 后面的 grab 兜底根本执行不到。
                 org.json.JSONObject root = new org.json.JSONObject(json);
-                org.json.JSONObject data = root.optJSONObject("data");
-                org.json.JSONObject rd = data == null ? null : data.optJSONObject("resultData");
-                org.json.JSONObject pf = rd == null ? null : rd.optJSONObject("planRemianFlowInfo");
-                org.json.JSONObject pr = pf == null ? null : pf.optJSONObject("planRemian");
+                org.json.JSONObject rd = root.optJSONObject("data").optJSONObject("resultData");
+                org.json.JSONObject pf = rd.optJSONObject("planRemianFlowInfo");
+                org.json.JSONObject pr = pf.optJSONObject("planRemian");
                 if (pr != null) {
                     flow = pr.optString("remainNum", "");
                     total = pr.optString("sumNum", "");
@@ -378,17 +307,15 @@ final class CmccWeb {
                     double t = num(total), u = num(used);
                     if (t > 0) pct = String.valueOf((int) Math.round(u * 100 / t));
                 }
-                org.json.JSONObject vf = rd == null ? null : rd.optJSONObject("planRemianVoiceInfo");
+                org.json.JSONObject vf = rd.optJSONObject("planRemianVoiceInfo");
                 if (vf != null && vf.optJSONObject("planRemian") != null)
                     voice = vf.optJSONObject("planRemian").optString("remainNum", "");
-            } catch (Throwable ignored) {}
-            if (total.isEmpty()) {   // 兜底：老解析（结构变化/中间层为 null 时也能走到）
-                String f2 = grab(json, "planRemian", "remainNum");
-                String t2 = grab(json, "planRemian", "sumNum");
-                if (!t2.isEmpty()) { flow = f2; total = t2; }
-                if (voice.isEmpty())
+                if (total.isEmpty()) {   // 兜底：老解析
+                    flow = grab(json, "planRemian", "remainNum");
+                    total = grab(json, "planRemian", "sumNum");
                     voice = grab(json, "planRemianVoiceInfo", "planRemian", "remainNum");
-            }
+                }
+            } catch (Throwable ignored) {}
 
             if (flow.isEmpty() && total.isEmpty()) {
                 // 解密成功但业务失败（如 {"status":400,"message":"非法请求"}）：不能当成功写空值
@@ -396,7 +323,7 @@ final class CmccWeb {
                 try { last = Long.parseLong(prefs(ctx).getString(Common.KEY_CMCC_LAST, "0")); } catch (Throwable ignored) {}
                 if (last < t0) {
                     prefs(ctx).edit().putBoolean(Common.KEY_CMCC_OK, false).apply();
-                    Log.w(TAG, "margin no data len=" + json.length());
+                    Log.w(TAG, "margin no data: " + json.substring(0, Math.min(160, json.length())));
                     if (Common.SYSTEMUI.equals(ctx.getPackageName())) {
                         try { Common.requestRenew(ctx, Common.RENEW_CMCC); } catch (Throwable ignored) {}
                     }

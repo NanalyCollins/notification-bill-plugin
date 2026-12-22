@@ -101,9 +101,18 @@ final class CarrierSlots {
         }
     }
 
-    /** 读一个系统属性（root，带超时；su 授权弹窗未处理时不再永久阻塞）。 */
+    /** 读一个系统属性（root）。 */
     private static String prop(String key) {
-        return Su.exec("getprop " + key, 3000).firstLine();
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"/system/bin/su", "-c", "getprop " + key});
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()));
+            String line = r.readLine();
+            p.waitFor();
+            return line == null ? "" : line.trim();
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** 多卡属性可能是 "A,B"（逗号分隔，按槽位）也可能是 .1 单独一份；统一成 [slot0, slot1]。 */
